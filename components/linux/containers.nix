@@ -68,8 +68,12 @@ in
       };
       broadcastIp = mkOption {
         type = types.str;
-        description = lib.mdDoc "The broadcast ip for the base docker network interface.";
-        default = "172.26.0.1/16";
+        # docker0 and the auto-allocated pool below share 192.168.192.0/20,
+        # clear of Docker's built-in 172.17-31 pools. Those collided with
+        # routed infra addresses: a job network on 172.25.0.0/16 made the host
+        # own an address it needed to reach, and the network survives reboots.
+        description = lib.mdDoc "The address and prefix of the default docker0 bridge.";
+        default = "192.168.200.1/24";
       };
       defaultAddressPools = mkOption {
         type = types.listOf (types.submodule {
@@ -78,7 +82,14 @@ in
             size = mkOption {type = types.ints.positive;};
           };
         });
-        default = [];
+        # 32 /26 networks (62 hosts each). Set [] to fall back to Docker's
+        # built-in 172.17-31 pools.
+        default = [
+          {
+            base = "192.168.192.0/21";
+            size = 26;
+          }
+        ];
         description = lib.mdDoc "Address pools Docker uses for automatically created networks.";
       };
       storageDriver = mkOption {
@@ -111,6 +122,11 @@ in
     };
   };
   config = lib.mkMerge [
+    # Network defaults apply wherever Docker runs, including hosts that set
+    # virtualisation.docker.enable directly without personalConfig containers.
+    (lib.mkIf config.virtualisation.docker.enable {
+      virtualisation.docker.daemon.settings = dockerDaemonSettings;
+    })
     (lib.mkIf (containerEnabled && isDocker) {
       virtualisation = {
         oci-containers = {
@@ -124,7 +140,6 @@ in
         docker = {
           enable = true;
           enableOnBoot = containerConfig.docker.onBoot;
-          daemon.settings = dockerDaemonSettings;
           autoPrune = {
             enable = true;
           };
