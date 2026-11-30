@@ -1,8 +1,12 @@
-# opencode (https://opencode.ai) installed per-user via npm into the user's
-# ~/.npm-global, run as a home-manager systemd user service:
-#   - opencode-web        : the web server (opencode web), restart-on-failure
-#   - opencode-update     : daily npm update to @latest, restarts the web server
+# opencode 2 (https://opencode.ai) installed per-user via npm (@opencode/cli,
+# the V2 rename of opencode-ai) into the user's ~/.npm-global, run as a
+# home-manager systemd user service:
+#   - opencode-web        : the server + web UI (opencode serve), restart-on-failure
+#   - opencode-update     : manual npm update to @latest, restarts the web server
 #   - opencode-web-reload : restarts the web server when opencode.jsonc changes
+# The server is deliberately never restarted on a schedule: OpenCode 2 keeps all
+# live sessions in one central process, so updates are applied only when the
+# user starts opencode-update, or on a config change / reboot.
 # Linger is enabled for the chosen users so the server survives logout.
 {
   config,
@@ -44,18 +48,13 @@
 
   environmentFiles = map (path: "-%h/${path}") cfg.environmentFiles;
 
-  # install: ensure opencode is present; update: force @latest. Both target the
-  # user's ~/.npm-global prefix (same convention as the typescript component).
-  attachScript =
-    pkgs.writeScript "opencode-attach"
-    /*
-    bash
-    */
-    ''
-      #!/usr/bin/env bash
-      export PATH="${pkgs.nodejs}/bin:$HOME/.npm-global/bin:$PATH"
-      opencode attach http://${cfg.hostname}:${toString cfg.port} --dir $(pwd)
-    '';
+  # install: ensure the configured package is present; update: force @latest.
+  # Both target the user's ~/.npm-global prefix (same convention as the
+  # typescript component). Presence is checked by package name rather than
+  # `command -v opencode` so the opencode-ai -> @opencode/cli rename migrates
+  # automatically: the stale V1 package is left in place (uninstalling it could
+  # remove the shared bin/opencode link), and the latest npm install always
+  # wins the bin link.
   npmScript = pkgs.writeScript "opencode-npm" ''
     #!/usr/bin/env bash
     set -euo pipefail
@@ -63,12 +62,18 @@
     export PATH="${pkgs.nodejs}/bin:$HOME/.npm-global/bin:$PATH"
     ${pkgs.coreutils}/bin/mkdir -p "$npm_config_prefix"
     case "''${1:-install}" in
-      install) command -v opencode >/dev/null 2>&1 || npm install -g ${cfg.package}@latest ;;
-      update)  npm install -g ${cfg.package}@latest ;;
+      install) npm ls -g --depth=0 -- '${cfg.package}' >/dev/null 2>&1 || npm install -g '${cfg.package}@latest' ;;
+      update)  npm install -g '${cfg.package}@latest' ;;
       *) echo "usage: opencode-npm install|update" >&2; exit 2 ;;
     esac
   '';
 
+  # V2 serves the web UI from the same server that powers the TUI; `opencode
+  # serve` is the foreground form for supervisors like systemd (the alternative
+  # `opencode service` background daemon is per-user interactive, not fitted to
+  # a unit). The server is password-protected: pin OPENCODE_PASSWORD via
+  # cfg.environment or an environment file, else a new password is generated on
+  # every start (Basic auth username is always `opencode`).
   webScript = user: let
     languageConfig = languages.getUserLanguageConfigs (config.personalConfig.users.${user} or {}) user;
     languagePackages = languageConfig.packages;
@@ -82,7 +87,7 @@
       export PATH="$HOME/.npm-global/bin:${pkgs.nodejs}/bin:${makeBinPath languagePackages}:$PATH"
       ${languageEnvExports}
       ${envExports}
-      exec "$HOME/.npm-global/bin/opencode" web --hostname ${cfg.hostname} --port ${toString cfg.port}
+      exec "$HOME/.npm-global/bin/opencode" serve --hostname ${cfg.hostname} --port ${toString cfg.port}
     '';
 
   restartWeb = "${pkgs.systemd}/bin/systemctl --user try-restart opencode-web.service";
@@ -90,7 +95,7 @@
   userUnits = user: {
     systemd.user.services.opencode-web = {
       Unit = {
-        Description = "opencode web server";
+        Description = "opencode server + web UI";
         Documentation = ["https://opencode.ai"];
       };
       Service = {
@@ -108,22 +113,18 @@
       Install.WantedBy = ["default.target"];
     };
 
+    # Not on a timer on purpose: V2 holds all live sessions in this one
+    # process, so only restart when the user asks for an update
+    # (`systemctl --user start opencode-update`), on a config change, or at
+    # login. V1 plugins do not load under V2, so after the opencode-ai ->
+    # @opencode/cli jump, check the plugin config as well.
     systemd.user.services.opencode-update = {
-      Unit.Description = "Update opencode to the latest npm release";
+      Unit.Description = "Update opencode to the latest npm release and restart the web server (manual)";
       Service = {
         Type = "oneshot";
         ExecStart = "${npmScript} update";
         ExecStartPost = restartWeb;
       };
-    };
-
-    systemd.user.timers.opencode-update = {
-      Unit.Description = "Daily opencode update check (midnight)";
-      Timer = {
-        OnCalendar = "*-*-* 00:00:00";
-        Persistent = true;
-      };
-      Install.WantedBy = ["timers.target"];
     };
 
     # A .path unit activates the .service of the same name on change.
@@ -153,8 +154,8 @@ in {
     };
     package = mkOption {
       type = types.str;
-      default = "opencode-ai";
-      description = "npm package installed globally into the user's ~/.npm-global.";
+      default = "@opencode/cli";
+      description = "npm package installed globally into the user's ~/.npm-global. OpenCode 2 renamed opencode-ai to @opencode/cli (opencode-ai is frozen at the last V1 release).";
     };
     port = mkOption {
       type = types.port;
@@ -172,7 +173,7 @@ in {
         OPENCODE_ENABLE_EXA = "1";
         OPENCODE_ENABLE_PARALLEL = "1";
       };
-      description = "Environment variables exported for the opencode web server.";
+      description = "Environment variables exported for the opencode web server. Set OPENCODE_PASSWORD here (or in an environment file) to pin the web UI password; otherwise V2 generates a new one on every start.";
     };
     environmentFiles = mkOption {
       type = types.listOf types.str;
