@@ -2,7 +2,7 @@
 -- .NET development setup
 -- easy-dotnet.nvim handles LSP (built-in roslyn), test runner, debugger, build
 
-local nixCats = require('nixCats')
+local nixCats = require("nixCats")
 
 -- Only load if dotnet category is enabled
 if not nixCats.cats["languages.dotnet"] then
@@ -10,7 +10,7 @@ if not nixCats.cats["languages.dotnet"] then
 end
 
 -- =============================================================================
--- Pin the RPC server (dotnet-easydotnet)
+-- Pin the RPC server (dotnet-easydotnet) and the .NET SDK on PATH
 -- =============================================================================
 -- easy-dotnet.nvim launches the server via the dotnet muxer (`dotnet easydotnet`,
 -- see rpc/server.lua), which resolves `dotnet-easydotnet` from PATH; it exposes no
@@ -22,22 +22,40 @@ end
 -- server (packages/easy-dotnet-tool.nix, matched to the plugin pin) and force it
 -- to win here for reproducibility.
 --
--- nixCats APPENDS its runtime deps to PATH, so the pinned server's bin dir already
--- sits near the END of PATH while the user's ~/.dotnet/tools sits near the FRONT --
--- meaning the host's global would still win. We must force the pinned bin to the
--- front. A "prepend only if absent" guard does NOT work: the dir is already
--- present (appended by lspsAndRuntimeDeps), so the guard skips and the entry never
--- moves ahead of ~/.dotnet/tools. Strip every existing occurrence, then prepend,
--- so the pinned server resolves first for both the launch and any version probe.
-local server_bin = nixCats.extra and nixCats.extra.easyDotnetServerBin
-if server_bin and vim.fn.isdirectory(server_bin) == 1 then
+-- The SDK itself must win too: the editor's combined dotnetSDK is the only root
+-- guaranteed to carry the 11.0 runtime/SDK that the preview roslyn-language-server
+-- needs. A stale session `dotnet` earlier on PATH resolves its own (older) root --
+-- the muxer ignores the wrapper's DOTNET_ROOT -- hiding SDK 11 from easy-dotnet's
+-- healthcheck and roslyn auto-install.
+--
+-- nixCats pre-pends both dirs in the wrapper (nixcats/languages/dotnet.nix uses
+-- { pre = true; }), but that only holds for wrapper-launched nvim, so keep a
+-- belt here: strip every existing occurrence of each pinned dir, then prepend
+-- them (SDK first, server second), so both resolve first for the launch and any
+-- version probe no matter how nvim was started.
+local pins = {}
+if nixCats.extra then
+  if nixCats.extra.dotnetSdkBin then
+    pins[#pins + 1] = nixCats.extra.dotnetSdkBin
+  end
+  if nixCats.extra.easyDotnetServerBin then
+    pins[#pins + 1] = nixCats.extra.easyDotnetServerBin
+  end
+end
+local pinned = {}
+for _, dir in ipairs(pins) do
+  if vim.fn.isdirectory(dir) == 1 then
+    pinned[dir] = true
+  end
+end
+if next(pinned) then
   local kept = {}
-  for _, p in ipairs(vim.split(vim.env.PATH or '', ':', { plain = true })) do
-    if p ~= server_bin then
+  for _, p in ipairs(vim.split(vim.env.PATH or "", ":", { plain = true })) do
+    if not pinned[p] then
       kept[#kept + 1] = p
     end
   end
-  vim.env.PATH = server_bin .. ':' .. table.concat(kept, ':')
+  vim.env.PATH = table.concat(pins, ":") .. ":" .. table.concat(kept, ":")
 end
 
 -- =============================================================================
@@ -46,7 +64,7 @@ end
 
 -- Capabilities (with blink.cmp integration)
 local capabilities = vim.lsp.protocol.make_client_capabilities()
-local ok_blink, blink = pcall(require, 'blink.cmp')
+local ok_blink, blink = pcall(require, "blink.cmp")
 if ok_blink then
   capabilities = blink.get_lsp_capabilities(capabilities)
 end
@@ -131,11 +149,11 @@ require("easy-dotnet").setup({
 -- Roslyn registers capabilities dynamically via client/registerCapability after
 -- solution load. Declare standard capabilities upfront so nvim allows requests
 -- (like gd) before the dynamic registration completes.
-vim.api.nvim_create_autocmd('LspAttach', {
-  group = vim.api.nvim_create_augroup('DotnetLspAttach', { clear = true }),
+vim.api.nvim_create_autocmd("LspAttach", {
+  group = vim.api.nvim_create_augroup("DotnetLspAttach", { clear = true }),
   callback = function(ev)
     local client = vim.lsp.get_client_by_id(ev.data.client_id)
-    if not client or client.name ~= 'easy_dotnet' then
+    if not client or client.name ~= "easy_dotnet" then
       return
     end
     local sc = client.server_capabilities
@@ -157,12 +175,14 @@ vim.api.nvim_create_autocmd('LspAttach', {
 -- Load .vscode/launch.json when DAP is first required
 local launch_json_loaded = false
 local function ensure_launch_json()
-  if launch_json_loaded then return end
+  if launch_json_loaded then
+    return
+  end
   launch_json_loaded = true
-  if vim.fn.filereadable('.vscode/launch.json') == 1 then
-    local ok, dap_vscode = pcall(require, 'dap.ext.vscode')
+  if vim.fn.filereadable(".vscode/launch.json") == 1 then
+    local ok, dap_vscode = pcall(require, "dap.ext.vscode")
     if ok then
-      dap_vscode.load_launchjs(nil, { coreclr = { 'cs' } })
+      dap_vscode.load_launchjs(nil, { coreclr = { "cs" } })
     end
   end
 end
@@ -175,10 +195,20 @@ local function setup_dotnet_keymaps()
   local opts = { buffer = true }
   -- Dotnet commands under <leader>lb
   vim.keymap.set("n", "<leader>lbe", "<cmd>Dotnet<CR>", vim.tbl_extend("force", opts, { desc = "Dotnet commands" }))
-  vim.keymap.set("n", "<leader>lbb", "<cmd>Dotnet build quickfix<CR>", vim.tbl_extend("force", opts, { desc = "Build (quickfix)" }))
+  vim.keymap.set(
+    "n",
+    "<leader>lbb",
+    "<cmd>Dotnet build quickfix<CR>",
+    vim.tbl_extend("force", opts, { desc = "Build (quickfix)" })
+  )
   vim.keymap.set("n", "<leader>lbr", "<cmd>Dotnet restore<CR>", vim.tbl_extend("force", opts, { desc = "Restore" }))
   vim.keymap.set("n", "<leader>lbc", "<cmd>Dotnet clean<CR>", vim.tbl_extend("force", opts, { desc = "Clean" }))
-  vim.keymap.set("n", "<leader>lbt", "<cmd>Dotnet testrunner<CR>", vim.tbl_extend("force", opts, { desc = "Test runner" }))
+  vim.keymap.set(
+    "n",
+    "<leader>lbt",
+    "<cmd>Dotnet testrunner<CR>",
+    vim.tbl_extend("force", opts, { desc = "Test runner" })
+  )
   vim.keymap.set("n", "<leader>lbd", function()
     ensure_launch_json()
     vim.cmd("Dotnet debug")
