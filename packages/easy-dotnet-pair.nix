@@ -22,18 +22,22 @@ let
   # stays on a newer value.
   knownPairs = [
     {
+      pluginRev = "b44a8672706c14298876330bc405271220af6aa0";
+      serverVersion = "3.4.38";
+    }
+    {
       pluginRev = "aa9c65fb34ec6f86cf8174eac69a8a217cc7c47e";
       serverVersion = "3.4.14";
     }
   ];
 
   # The currently pinned plugin commit.
-  pluginRev = "aa9c65fb34ec6f86cf8174eac69a8a217cc7c47e";
-  pluginHash = "sha256-H1ixoW/2RnK/TPy+rexpyaSGGNNotq/d3RaRMirUqIg=";
+  pluginRev = "b44a8672706c14298876330bc405271220af6aa0";
+  pluginHash = "sha256-k6F63mJ6pMVgtjiA9/gaLqhCatXCmRNJu/EBkX/NzAU=";
 
   # The currently pinned server version.
-  serverVersion = "3.4.14";
-  serverHash = "sha256-a1ZBCZZyvyQvlXmhxnMgeslzgEq9Pk4q9+1gojtJ9XE=";
+  serverVersion = "3.4.38";
+  serverHash = "sha256-kef7DvRo7RFdgvYpmUeQalGk1PCU81nm6JUzqeos45w=";
 
   # True when the active (pluginRev, serverVersion) pair appears verbatim in
   # knownPairs. Both sides must match an entry, so bumping only one half fails.
