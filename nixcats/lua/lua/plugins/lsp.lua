@@ -204,12 +204,31 @@ vim.lsp.config.taplo = {
 }
 table.insert(servers_to_enable, 'taplo')
 
--- SQL language support
-if hasLang('sql') then
+-- SQL language support. sqls is the generic multi-driver server; when the
+-- postgres category is enabled postgres_lsp takes over the sql filetype
+-- (schema-aware, live DB) so both don't attach and double up completions
+-- and diagnostics on the same buffer.
+if hasLang('sql') and not hasLang('postgres') then
   vim.lsp.config.sqls = {
     capabilities = capabilities,
   }
   table.insert(servers_to_enable, 'sqls')
+end
+
+-- Postgres language support — postgres-language-server (nixpkgs package
+-- postgres-lsp; lspconfig ships the postgres_lsp definition). Needs a live
+-- server: it resolves the connection from the standard PG* env vars
+-- (PGHOST/PGPORT/PGUSER/PGPASSWORD/PGDATABASE...) inherited from the shell
+-- nvim runs in, or from a project-local postgres-language-server.jsonc.
+if hasLang('postgres') then
+  vim.lsp.config.postgres_lsp = {
+    capabilities = capabilities,
+    -- lspconfig's default only roots on postgres-language-server.jsonc, so
+    -- the server refuses to attach in projects without that file. Accepting a
+    -- git repo as workspace too lets the PG* env var fallback do its job.
+    root_markers = { 'postgres-language-server.jsonc', '.git' },
+  }
+  table.insert(servers_to_enable, 'postgres_lsp')
 end
 
 -- Kotlin language support — vim.lsp.config[kotlin_lsp] is written by
