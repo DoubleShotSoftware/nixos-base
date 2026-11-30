@@ -10,7 +10,9 @@
 #   Lint   sqlfluff (style/ANSI, dialect forced to postgres by
 #          lua/lua/languages/postgres.lua) and squawk (migration-safety
 #          checks) run through nvim-lint.
-#   Format pg_format (pgformatter) through conform (see plugins/formatting.lua).
+#   Format squawk (squawk format) through conform (see plugins/formatting.lua)
+#          — same binary as the lint above; it replaced Perl-based
+#          pg_format/pgformatter to keep perl out of the editor closure.
 {pkgs, ...}: {
   lspsAndRuntimeDeps = with pkgs; [
     # binary: postgres-language-server (the package was renamed; the old
@@ -18,8 +20,7 @@
     # the `or` default only works on explicit attribute selection)
     (pkgs.postgres-language-server or pkgs.postgres-lsp)
     sqlfluff
-    squawk
-    pgformatter # pg_format, used by conform for ft=sql
+    squawk # migration-safety lint + SQL formatter (conform: ft=sql)
     pgcli # completion-enabled REPL for :terminal poking
     postgresql # psql / pg_dump for ad-hoc schema checks
   ];
