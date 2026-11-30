@@ -122,6 +122,11 @@ in
     };
   };
   config = lib.mkMerge [
+    # Network defaults apply wherever Docker runs, including hosts that set
+    # virtualisation.docker.enable directly without personalConfig containers.
+    (lib.mkIf config.virtualisation.docker.enable {
+      virtualisation.docker.daemon.settings = dockerDaemonSettings;
+    })
     (lib.mkIf (containerEnabled && isDocker) {
       virtualisation = {
         oci-containers = {
@@ -135,7 +140,6 @@ in
         docker = {
           enable = true;
           enableOnBoot = containerConfig.docker.onBoot;
-          daemon.settings = dockerDaemonSettings;
           autoPrune = {
             enable = true;
           };
