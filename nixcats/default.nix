@@ -90,9 +90,12 @@ in
               taplo # TOML LSP + formatter (single binary)
               prettier # json/jsonc/yaml formatter
               jq # JSON CLI tooling
-              just # task runner — ft=just files get highlighting from the
-              # bundled tree-sitter-just grammar (withAllGrammars); the
-              # Nvim 0.12 runtime detects justfile/Justfile/.justfile itself
+              just # task runner + `just --fmt` formatter — ft=just files get
+              # highlighting from the bundled tree-sitter-just grammar
+              # (withAllGrammars); the Nvim 0.12 runtime detects
+              # justfile/Justfile/.justfile itself. See plugins/just.lua
+              # (runner) and plugins/formatting.lua for the rest of the stack.
+              just-lsp # justfile LSP — recipe/param completion, hover, definitions
             ];
           }
           // langConfigs.lspsAndRuntimeDeps;
