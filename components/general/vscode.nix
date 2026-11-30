@@ -45,7 +45,7 @@ let
       zsh = { oh-my-zsh = { plugins = [ "vscode" ]; }; };
       vscode = {
         enable = true;
-        package = if pkgs.stdenv.isDarwin 
+        package = if pkgs.stdenv.hostPlatform.isDarwin 
                   then pkgs.unstable.vscode 
                   else pkgs.unstable.vscode-fhs;
         profiles.default = {

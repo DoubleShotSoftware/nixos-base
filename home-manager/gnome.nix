@@ -7,7 +7,7 @@
 }:
 with lib; let
   # Only apply gnome config on Linux
-  isLinux = pkgs.stdenv.isLinux;
+  isLinux = pkgs.stdenv.hostPlatform.isLinux;
   
   # Try to get username from home.username if it exists
   hasHomeUsername = config ? home && config.home ? username;

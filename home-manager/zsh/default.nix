@@ -79,6 +79,6 @@ in
     programs.direnv.enableZshIntegration = true;
     
     # Enable homebrew initialization on macOS
-    programs.homebrew-init.enable = pkgs.stdenv.isDarwin;
+    programs.homebrew-init.enable = pkgs.stdenv.hostPlatform.isDarwin;
   };
 }

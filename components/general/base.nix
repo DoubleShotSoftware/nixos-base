@@ -7,7 +7,7 @@
 with lib; {
   imports = [];
   config = lib.mkMerge [
-    (lib.mkIf (pkgs.stdenv.isDarwin) {
+    (lib.mkIf (pkgs.stdenv.hostPlatform.isDarwin) {
       system.stateVersion = config.personalConfig.system.darwinStateVersion;
     })
     {
@@ -37,7 +37,7 @@ with lib; {
           pwgen
           ssh-to-age
         ]
-        ++ lib.optionals pkgs.stdenv.isLinux [
+        ++ lib.optionals pkgs.stdenv.hostPlatform.isLinux [
           ghostty.terminfo
           wezterm.terminfo
         ]
