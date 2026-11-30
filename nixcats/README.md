@@ -15,6 +15,22 @@ nix run .#nixcats-full
 nix run .#nixcats-dev
 ```
 
+## Dev Shell
+
+`nix develop` drops you into a shell with the nixcats editor (for the default
+`nix` language set) plus nixd/nil/alejandra/statix/deadnix on the PATH.
+Override the language set from the environment (requires `--impure`, since
+the flake reads `NIXCATS_LANGUAGES` at eval time):
+
+```bash
+NIXCATS_LANGUAGES="dotnet typescript postgres" nix develop --impure
+```
+
+The shell also exports the selected languages' environment variables
+(`DOTNET_ROOT`, etc.). From a consumer flake, build a custom one with
+`inputs.nixos-base.lib.mkNixCatsDevShell { system = ...; languages = [ ... ]; }`.
+
+
 ## Philosophy
 
 **Lua-first**: Configuration lives in standard Lua files, making it portable and familiar to any Neovim user.
@@ -36,7 +52,9 @@ nixcats/
 │   ├── python.nix       # Python: pyright, black, ruff
 │   ├── typescript.nix   # TypeScript: ts_ls, eslint, prettier
 │   ├── json.nix         # JSON: jsonls, schemastore
-│   └── sql.nix          # SQL: sqls, pgformatter
+│   ├── sql.nix          # SQL: sqls, pgformatter
+│   └── postgres.nix     # Postgres: postgres-language-server, sqlfluff,
+│                        #   squawk, pg_format, pgcli
 └── lua/                 # Neovim Lua configuration
     ├── init.lua         # Entry point
     └── lua/
@@ -220,6 +238,8 @@ nixcatsLib.mkNixCats {
 - `typescript` - ts_ls, eslint, prettier
 - `json` - jsonls with schemastore
 - `sql` - sqls, pgformatter
+- `postgres` - postgres-language-server, sqlfluff + squawk (nvim-lint), pg_format, pgcli
+- `markdown`, `terraform`, `aws`, `kotlin`
 
 ## Comparison with nixvim
 

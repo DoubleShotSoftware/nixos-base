@@ -56,7 +56,7 @@ if hasLang('markdown') then
   formatters_by_ft.markdown = { 'prettier' }
 end
 
-if hasLang('sql') then
+if hasLang('sql') or hasLang('postgres') then
   formatters_by_ft.sql = { 'pg_format' }
 end
 

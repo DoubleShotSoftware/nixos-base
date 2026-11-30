@@ -82,6 +82,45 @@
     nixcatsLib = import ./nixcats {
       inherit nixpkgs nixpkgs-unstable nixCats;
     };
+
+    # nixcats language catalog (see nixcats/languages/default.nix for the
+    # modules; "json" has no module because JSON tooling is baseline and
+    # ships in every build, kept here so nixcats-json stays a valid output).
+    allLanguages = [
+      "nix"
+      "dotnet"
+      "rust"
+      "python"
+      "typescript"
+      "json"
+      "sql"
+      "postgres"
+      "terraform"
+      "aws"
+      "kotlin"
+    ];
+
+    # Per-system package plumbing shared by packages, devShells and lib:
+    # unstablePkgs is the editor/language toolchain set (nixpkgs-unstable with
+    # the repo overlay applied: dotnetSDK, customVimPlugins, easy-kotlin, ...)
+    # and stablePkgs backs anything that needs release stability.
+    nixcatsPkgsFor = system: {
+      unstablePkgs = import nixpkgs-unstable {
+        inherit system;
+        config = {
+          allowUnfree = true;
+          permittedInsecurePackages = [
+            "dotnet-sdk-6.0.428"
+            "dotnet-sdk-7.0.410"
+          ];
+        };
+        overlays = [self.overlays.default];
+      };
+      stablePkgs = import nixpkgs {
+        inherit system;
+        config.allowUnfree = true;
+      };
+    };
   in {
     formatter = forAllSystems (system: nixpkgs.legacyPackages.${system}.alejandra);
 
@@ -130,35 +169,15 @@
 
     packages = forAllSystems (
       system: let
-        allLanguages = ["nix" "dotnet" "rust" "python" "typescript" "json" "sql" "terraform" "aws" "kotlin"];
         # Unstable pkgs with overlay applied (single source of truth for config)
-        unstablePkgs = import nixpkgs-unstable {
-          inherit system;
-          config = {
-            allowUnfree = true;
-            permittedInsecurePackages = [
-              "dotnet-sdk-6.0.428"
-              "dotnet-sdk-7.0.410"
-            ];
-          };
-          overlays = [self.overlays.default];
-        };
-
-        # Stable pkgs for packages that need stability
-        stablePkgs = import nixpkgs {
-          inherit system;
-          config.allowUnfree = true;
-        };
+        inherit (nixcatsPkgsFor system) unstablePkgs stablePkgs;
 
         # Use dotnetSDK and customVimPlugins from overlay
         dotnetSDK = unstablePkgs.dotnetSDK;
         customVimPlugins = unstablePkgs.customVimPlugins;
 
-        # Import standard nixpkgs for custom packages (without overlay to avoid recursion)
-        pkgs = import nixpkgs {
-          inherit system;
-          config.allowUnfree = true;
-        };
+        # Use standard nixpkgs for custom packages (without overlay to avoid recursion)
+        pkgs = stablePkgs;
 
         pkgsForNixcats = unstablePkgs;
 
@@ -198,6 +217,42 @@
           nixcatsPackages // (customPackages {inherit pkgs dotnetSDK;});
       in
         basePackages
+    );
+
+    # `nix develop` shell digesting nixcats: the editor package plus the
+    # selected languages' LSPs/CLIs on the PATH (nixcatsLib.mkNixCatsDevShell).
+    #
+    # The language list defaults to Nix; override it without editing the
+    # flake (builtins.getEnv reads the environment, so pass --impure — with
+    # pure evaluation Nix scrubs it):
+    #   NIXCATS_LANGUAGES="dotnet typescript postgres" nix develop --impure
+    # A changed value simply re-evaluates; unknown names are inert, empty
+    # categories. For a programmatic override from a consumer flake use
+    # `inputs.nixos-base.lib.mkNixCatsDevShell` below.
+    devShells = forAllSystems (
+      system: let
+        inherit (nixcatsPkgsFor system) unstablePkgs stablePkgs;
+        shell = languages:
+          nixcatsLib.mkNixCatsDevShell {
+            inherit system stablePkgs languages;
+            pkgs = unstablePkgs;
+          };
+        envLanguages = let
+          raw = builtins.getEnv "NIXCATS_LANGUAGES";
+          # builtins.split yields the non-matching text as strings interleaved
+          # with match groups (lists); keep only the non-empty strings.
+          split = builtins.filter (l: builtins.isString l && l != "") (builtins.split "[[:space:],]+" raw);
+        in
+          if raw == ""
+          then []
+          else split;
+      in {
+        default = shell (
+          if envLanguages == []
+          then ["nix"]
+          else envLanguages
+        );
+      }
     );
 
     checks = forAllSystems (
@@ -335,9 +390,31 @@
     );
 
     # Export nixcats lib for per-project use
-    # Usage: inputs.nixos-base.lib.mkNixCats { system = "x86_64-linux"; languages = ["dotnet"]; }
     lib = {
+      # Low-level editor builder; caller supplies the overlay-applied pkgs
+      # (see the `packages` output for the canonical wiring):
+      #   nixos-base.lib.mkNixCats { inherit system pkgs stablePkgs; languages = [ "dotnet" ]; }
       inherit (nixcatsLib) mkNixCats;
+      # Self-contained dev shell (nixcats editor + the selected languages'
+      # LSPs/CLIs on the PATH), wiring the pkgs plumbing internally:
+      #   nixos-base.lib.mkNixCatsDevShell {
+      #     system = "x86_64-linux";
+      #     languages = [ "dotnet" "typescript" "postgres" ];
+      #   }
+      mkNixCatsDevShell = {
+        system,
+        languages ? ["nix"],
+        extraPackages ? [],
+        shellHook ? "",
+      }: let
+        inherit (nixcatsPkgsFor system) unstablePkgs stablePkgs;
+      in
+        nixcatsLib.mkNixCatsDevShell {
+          inherit system stablePkgs languages extraPackages shellHook;
+          pkgs = unstablePkgs;
+        };
+      # Language categories accepted by `languages = [ ... ]` above.
+      nixcatsLanguages = allLanguages;
     };
   };
 }

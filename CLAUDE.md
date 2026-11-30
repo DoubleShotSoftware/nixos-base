@@ -53,6 +53,20 @@ nixos-base/
 
 - `nixvim` / `nixvim-lite` - Neovim IDE distributions
 - `nixcats` / `nixcats-full` / `nixcats-dev` - NixCats Neovim variants
+- `nixcats-<lang>` - Per-language nixcats builds (`nixcats-postgres`, `nixcats-dotnet`, ...)
+
+### devShells
+
+- `default` - nixcats dev shell: editor + selected languages' LSPs/CLIs on PATH.
+  Language list defaults to `["nix"]`; override with
+  `NIXCATS_LANGUAGES="dotnet typescript postgres" nix develop --impure`
+  (env is read at eval time, so `--impure` is required).
+
+### lib
+
+- `mkNixCats` - Low-level editor builder (caller supplies overlay-applied pkgs)
+- `mkNixCatsDevShell` - Self-contained dev shell: `{ system, languages, ... }`
+- `nixcatsLanguages` - List of accepted language category names
 
 ### overlays
 
