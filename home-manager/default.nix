@@ -53,7 +53,7 @@ let
   ];
   
   # Auto-detect if we're on NixOS
-  isNixOs = pkgs.stdenv.isLinux && builtins.pathExists /etc/NIXOS;
+  isNixOs = pkgs.stdenv.hostPlatform.isLinux && builtins.pathExists /etc/NIXOS;
   
   # When used within NixOS, username is provided by home.username
   # When used standalone, we need to extract from personalConfig
@@ -99,7 +99,7 @@ in
     (mkIf (username != null) {
       home = {
         username = username;
-        homeDirectory = if pkgs.stdenv.isDarwin 
+        homeDirectory = if pkgs.stdenv.hostPlatform.isDarwin 
           then "/Users/${username}" 
           else "/home/${username}";
         sessionVariables = {

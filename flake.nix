@@ -284,7 +284,7 @@
     overlays = {
       default = final: prev: let
         unstable = import nixpkgs-unstable {
-          system = prev.system;
+          system = prev.stdenv.hostPlatform.system;
           config = {
             allowUnfree = prev.config.allowUnfree or false;
             permittedInsecurePackages =
@@ -309,7 +309,7 @@
             sdk_11_0-bin
           ]));
         # easy-kotlin flake packages: vim plugin + bundled kotlin-lsp
-        easyKotlinPkgs = easy-kotlin.packages.${prev.system};
+        easyKotlinPkgs = easy-kotlin.packages.${prev.stdenv.hostPlatform.system};
       in
         {
           inherit unstable dotnetSDK;
@@ -358,7 +358,7 @@
               });
           in
             nixcatsLib.mkNixCats {
-              system = prev.system;
+              system = prev.stdenv.hostPlatform.system;
               pkgs = pkgsForNixcats;
               stablePkgs = prev;
               languages = ["nix"] ++ languages; # always include nix

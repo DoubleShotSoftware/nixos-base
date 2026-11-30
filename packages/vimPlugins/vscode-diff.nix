@@ -18,10 +18,10 @@
 
     nativeBuildInputs = with pkgs; [ cmake ];
     buildInputs = with pkgs; [ ]
-      ++ pkgs.lib.optionals pkgs.stdenv.isLinux [ pkgs.llvmPackages.openmp ];
+      ++ pkgs.lib.optionals pkgs.stdenv.hostPlatform.isLinux [ pkgs.llvmPackages.openmp ];
 
     cmakeFlags = [
-      "-DENABLE_OPENMP=${if pkgs.stdenv.isLinux then "ON" else "OFF"}"
+      "-DENABLE_OPENMP=${if pkgs.stdenv.hostPlatform.isLinux then "ON" else "OFF"}"
     ];
 
     # Library is built in libvscode-diff/ subdirectory as libvscode_diff.so
@@ -47,7 +47,7 @@ in
     # Bundling libgomp.so.1 prevents the installer from trying to download it on Nix systems
     postInstall = ''
       cp ${libvscode-diff}/lib/libvscode_diff.* $out/ 2>/dev/null || true
-      ${pkgs.lib.optionalString pkgs.stdenv.isLinux ''
+      ${pkgs.lib.optionalString pkgs.stdenv.hostPlatform.isLinux ''
         cp ${pkgs.llvmPackages.openmp}/lib/libomp.so $out/libgomp.so.1 2>/dev/null || true
       ''}
     '';

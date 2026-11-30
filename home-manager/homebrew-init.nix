@@ -26,7 +26,7 @@ with lib;
     enable = mkEnableOption "homebrew shell initialization";
   };
 
-  config = mkIf (pkgs.stdenv.isDarwin && config.programs.homebrew-init.enable) {
+  config = mkIf (pkgs.stdenv.hostPlatform.isDarwin && config.programs.homebrew-init.enable) {
     # Common homebrew initialization for all shells
     programs.zsh.initExtra = mkIf config.programs.zsh.enable (mkAfter ''
       # Initialize homebrew if it exists (append last to ensure PATH precedence)

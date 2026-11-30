@@ -36,7 +36,7 @@ with builtins; let
       # prevent title query attacks
       title-report = false
     ''
-    + optionalString pkgs.stdenv.isLinux linuxOpts;
+    + optionalString pkgs.stdenv.hostPlatform.isLinux linuxOpts;
 in {
   config = {
     home-manager.users = mapAttrs (
