@@ -46,8 +46,9 @@ jobs:
       GITEA_ACTION_TOKEN: ${{ secrets.GITEA_ACTION_TOKEN }}
       NIX_CONFIG: "experimental-features = nix-command flakes"
     steps:
-      # Trimmed copy of the Flake Bump bootstrap: nix + jq are all this job
-      # needs (no node, no SSH — nothing is fetched through nix).
+      # Copy of the Flake Bump bootstrap minus SSH: node is still required
+      # because actions/checkout@v7 is a Node action; nix is needed for
+      # `nix hash path` only (nothing is fetched through nix).
       - name: Install Nix and jq
         run: |
           set -euo pipefail
@@ -63,6 +64,8 @@ jobs:
             sleep 1
           done
           test -S /nix/var/nix/daemon-socket/socket
+          nix profile install nixpkgs#nodejs_24
+          echo "/root/.nix-profile/bin" >> "$GITHUB_PATH"
           echo "/nix/var/nix/profiles/default/bin" >> "$GITHUB_PATH"
 
       - name: Checkout main
