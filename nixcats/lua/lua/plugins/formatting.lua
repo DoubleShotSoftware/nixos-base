@@ -22,6 +22,10 @@ local formatters_by_ft = {
   jsonc = { 'prettier' },
   yaml = { 'prettier' },
   toml = { 'taplo' },
+  -- `just --fmt` through conform's built-in formatter definition (it passes
+  -- --unstable, which the --fmt flag itself requires — no `set fmt` line
+  -- needed in the justfile when formatting via the flag).
+  just = { 'just' },
 }
 
 if hasLang('nix') then

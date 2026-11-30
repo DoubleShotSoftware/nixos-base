@@ -204,6 +204,18 @@ vim.lsp.config.taplo = {
 }
 table.insert(servers_to_enable, 'taplo')
 
+-- justfile support — just-lsp (recipe/param completion, hover, go-to-def for
+-- recipes and variables). No lspconfig definition exists for it in our pinned
+-- snapshots, so the whole config is declared here. Baseline tier like
+-- jsonls/taplo: it only attaches to ft=just buffers rooted at a justfile.
+vim.lsp.config.just_lsp = {
+  cmd = { 'just-lsp' },
+  filetypes = { 'just' },
+  root_markers = { 'justfile', 'Justfile', '.justfile', '.git' },
+  capabilities = capabilities,
+}
+table.insert(servers_to_enable, 'just_lsp')
+
 -- SQL language support. sqls is the generic multi-driver server; when the
 -- postgres category is enabled postgres_lsp takes over the sql filetype
 -- (schema-aware, live DB) so both don't attach and double up completions
