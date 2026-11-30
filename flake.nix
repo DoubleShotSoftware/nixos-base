@@ -124,10 +124,11 @@
   in {
     formatter = forAllSystems (system: nixpkgs.legacyPackages.${system}.alejandra);
 
-    nixConfig = {
-      extra-substituters = ["https://cache.infra.lan.animus.design"];
-      extra-trusted-public-keys = ["infra-nix-cache-1:06JS5MlUI/C/zpsS8+SYuE2iiSBSeYIuEKUc1opqVJM="];
-    };
+    # No `nixConfig` here on purpose: the private binary cache
+    # (cache.infra.lan.animus.design) is only reachable from the infra LAN and
+    # needs an access token, so flake consumers that cannot reach it would get
+    # approval prompts and failed substitute attempts. Hosts that can reach it
+    # opt in via `personalConfig.system.privateCache = true` (components/general/base.nix).
 
     nixosModules = {
       Models = import ./models;

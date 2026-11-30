@@ -35,13 +35,22 @@ in
       default = true;
       description = "Include developer packages like compilers and build tools";
     };
+    privateCache = mkOption {
+      type = types.bool;
+      default = false;
+      description = ''
+        Substitute from the private infra binary cache
+        (cache.infra.lan.animus.design). Only enable on hosts that can reach
+        the cache and have its access token configured in /etc/nix/access-tokens.
+      '';
+    };
     remoteDevSupport = mkOption {
       type = types.bool;
       default = true;
       description = "Include nix-ld support for remote development and runtime libraries";
     };
     remoteDevSupportExtr = mkOption {
-      type = types.listtOf types.package;
+      type = types.listOf types.package;
       default = [];
       description = "Additional packages to include in the nix-ld remote development support";
     };

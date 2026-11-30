@@ -83,6 +83,7 @@ personalConfig.system = {
   nixStateVersion = "25.11";           # NixOS state version
   remoteDevSupport = true;             # Enable remote dev packages
   remoteDevSupportExtr = [ ... ];      # Extra remote dev packages
+  privateCache = true;                 # Opt into cache.infra.lan.animus.design (LAN-only, token-authed)
 };
 ```
 

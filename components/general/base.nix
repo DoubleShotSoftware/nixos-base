@@ -47,7 +47,9 @@ with lib; {
         ];
       nix = {
         optimise.automatic = true;
-        settings = {
+        # The private infra cache is LAN-only and token-authenticated;
+        # opt-in per host so external consumers never substitute from it.
+        settings = lib.mkIf config.personalConfig.system.privateCache {
           extra-substituters = ["https://cache.infra.lan.animus.design"];
           extra-trusted-public-keys = ["infra-nix-cache-1:06JS5MlUI/C/zpsS8+SYuE2iiSBSeYIuEKUc1opqVJM="];
         };
