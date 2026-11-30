@@ -319,6 +319,30 @@
           kotlin-lsp = easyKotlinPkgs.kotlinLsp;
           easy-kotlin = easyKotlinPkgs.vimPlugin;
           easy-kotlin-sidecar = easyKotlinPkgs.easyKotlinSidecar;
+          # squawk 2.74.0: nixpkgs (stable *and* unstable as of this pin) is
+          # still on 2.70.0, which predates `squawk format` — the SQL
+          # formatter we use in place of pg_format/pgformatter (Perl-free;
+          # see nixcats/languages/{sql,postgres}.nix). Retire this override
+          # once the pinned nixpkgs carries squawk >= 2.73.
+          #
+          # 2.74.0 declares MSRV rustc 1.100 and our pinned toolchain is one
+          # patch short; --ignore-rust-version compiles cleanly (verified).
+          # doCheck off: the workspace test suite is irrelevant to the
+          # formatter use-case and trips MSRV harder than the binary.
+          squawk = prev.squawk.overrideAttrs (finalSq: prevSq: {
+            version = "2.74.0";
+            # prev (not the hook's final — that is the derivation's own
+            # finalAttrs here, without top-level fetchers) is the package set.
+            src = prev.fetchFromGitHub {
+              owner = "sbdchd";
+              repo = "squawk";
+              tag = "v${finalSq.version}";
+              hash = "sha256-8d6xhD5xiAjLetucn0ha2FzhozdAqzV29qi8vvYQJXc=";
+            };
+            cargoHash = "sha256-8vu4i8M9ZNDxQ9scwRZehR8Z9BLwaEUtenXrrmXahoE=";
+            cargoBuildFlags = ["-p" "squawk" "--ignore-rust-version"];
+            doCheck = false;
+          });
           # Custom vim plugins shared into nixcats
           customVimPlugins = import ./packages/vimPlugins {pkgs = unstable;};
 

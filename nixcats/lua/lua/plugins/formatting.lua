@@ -61,7 +61,12 @@ if hasLang('markdown') then
 end
 
 if hasLang('sql') or hasLang('postgres') then
-  formatters_by_ft.sql = { 'pg_format' }
+  -- squawk format (Rust, real Postgres grammar) replaces pg_format /
+  -- pgformatter: same job with no Perl runtime in the editor closure.
+  -- It reads stdin and prints formatted SQL to stdout, so conform's
+  -- default stdin plumbing works; --stdin-filepath only labels the path
+  -- in its report. Definition in conform.setup below (no built-in).
+  formatters_by_ft.sql = { 'squawk' }
 end
 
 if hasLang('kotlin') then
@@ -76,12 +81,23 @@ end
 
 conform.setup({
   formatters_by_ft = formatters_by_ft,
+  -- Custom formatter definitions: conform ships pg_format but no squawk.
+  formatters = {
+    squawk = {
+      meta = {
+        url = 'https://github.com/sbdchd/squawk',
+        description = 'PostgreSQL linter + formatter (squawk format).',
+      },
+      command = 'squawk',
+      args = { 'format', '--stdin-filepath', '$FILENAME' },
+    },
+  },
   default_format_opts = {
     timeout_ms = 3000,
   },
-  -- No custom formatter overrides needed — csharpier is on PATH via nixcats
-  -- wrapper (lspsAndRuntimeDeps in dotnet.nix), and conform's built-in
-  -- csharpier formatter handles the correct args automatically.
+  -- No other overrides needed — csharpier and friends are on PATH via the
+  -- nixcats wrapper (lspsAndRuntimeDeps in the language modules), and
+  -- conform's built-in definitions handle their args automatically.
 })
 
 -- <leader>lf: prefer LSP formatting, fall back to external formatter.

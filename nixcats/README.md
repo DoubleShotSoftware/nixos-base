@@ -52,9 +52,9 @@ nixcats/
 │   ├── python.nix       # Python: pyright, black, ruff
 │   ├── typescript.nix   # TypeScript: ts_ls, eslint, prettier
 │   ├── json.nix         # JSON: jsonls, schemastore
-│   ├── sql.nix          # SQL: sqls, pgformatter
+│   ├── sql.nix          # SQL: sqls, squawk
 │   └── postgres.nix     # Postgres: postgres-language-server, sqlfluff,
-│                        #   squawk, pg_format, pgcli
+│                        #   squawk (lint + format), pgcli
 └── lua/                 # Neovim Lua configuration
     ├── init.lua         # Entry point
     └── lua/
@@ -237,8 +237,8 @@ nixcatsLib.mkNixCats {
 - `python` - pyright, black, ruff, isort
 - `typescript` - ts_ls, eslint, prettier
 - `json` - jsonls with schemastore
-- `sql` - sqls, pgformatter
-- `postgres` - postgres-language-server, sqlfluff + squawk (nvim-lint), pg_format, pgcli
+- `sql` - sqls, squawk (format)
+- `postgres` - postgres-language-server, sqlfluff + squawk (nvim-lint), squawk format (conform), pgcli
 - `markdown`, `terraform`, `aws`, `kotlin`
 
 ## Comparison with nixvim
