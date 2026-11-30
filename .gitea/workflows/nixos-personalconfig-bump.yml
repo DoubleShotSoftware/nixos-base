@@ -1,0 +1,177 @@
+name: Nixos personalConfig Bump
+
+# Every merge to main here is worth propagating immediately: patch
+# animusnull/nixos' flake.lock so its personalConfig input locks the new main
+# revision, then open a PR against nixos for review (never auto-merged —
+# host configs are human-gated).
+#
+# The lock node is rewritten offline by replaying nix's own git-tree encoding:
+# `nix hash path` over a `git archive` export reproduces exactly the narHash
+# `nix flake update` would record (verified against nix-locked revs), and
+# lastModified/revCount are plain git values (%ct and rev-list --count). So
+# this job fetches and evaluates nothing: no GitHub token, no SSH key, no
+# input closure. Correctness is still externally verified — nixos' Flake
+# Check triggers on flake.lock and fetches the input when the PR opens, so a
+# bad narHash fails there instead of merging blind.
+#
+# Git/API writes run as the gitea-action user, NOT the built-in Actions
+# identity: Gitea suppresses workflow triggers for Actions-user events, so a
+# PR opened by Actions would run no checks at all — and nixos' Flake Check
+# gate is precisely what blesses this lockfile patch.
+#
+# Required repo secret:
+#   GITEA_ACTION_TOKEN - gitea-action user PAT (same secret as Flake Bump);
+#                        the gitea-action account must have write access on
+#                        animusnull/nixos to push branches and open PRs.
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+concurrency:
+  group: nixos-personalconfig-bump
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  bump-nixos:
+    runs-on: docker
+    container:
+      image: ubuntu:24.04@sha256:562111b88caa79c71391c0c4d3c2114a7d5c35915c20561fd893cb1e07929e6b
+    env:
+      GITEA_ACTION_TOKEN: ${{ secrets.GITEA_ACTION_TOKEN }}
+      NIX_CONFIG: "experimental-features = nix-command flakes"
+    steps:
+      # Trimmed copy of the Flake Bump bootstrap: nix + jq are all this job
+      # needs (no node, no SSH — nothing is fetched through nix).
+      - name: Install Nix and jq
+        run: |
+          set -euo pipefail
+          chmod 0755 / || true
+          export DEBIAN_FRONTEND=noninteractive
+          apt-get update -qq
+          apt-get install -y -qq curl git jq
+          curl -SsfL https://install.determinate.systems/nix | sh -s -- install linux --no-confirm --init none --no-start-daemon
+          export PATH="/nix/var/nix/profiles/default/bin:$PATH"
+          nohup nix-daemon >/tmp/nix-daemon.log 2>&1 &
+          for _ in {1..30}; do
+            [[ -S /nix/var/nix/daemon-socket/socket ]] && break
+            sleep 1
+          done
+          test -S /nix/var/nix/daemon-socket/socket
+          echo "/nix/var/nix/profiles/default/bin" >> "$GITHUB_PATH"
+
+      - name: Checkout main
+        uses: actions/checkout@v7
+        with:
+          ref: main
+          fetch-depth: 0
+
+      - name: Bump nixos flake.lock and open PR
+        run: |
+          set -euo pipefail
+          : "${GITEA_ACTION_TOKEN:?GITEA_ACTION_TOKEN is required}"
+          sha="${GITHUB_SHA}"
+          short="${sha:0:7}"
+
+          tree="$(mktemp -d)"
+          nixos="$(mktemp -d)"
+          trap 'rm -rf "$tree" "$nixos"' EXIT
+
+          # --- New flake.lock node values (must match what nix would record) ---
+          lastModified="$(git show -s --format=%ct "$sha")"
+          revCount="$(git rev-list --count "$sha")"
+          git archive "$sha" | tar -x -C "$tree"
+          narHash="$(nix hash path "$tree")"
+          echo "target: rev=${short} lastModified=${lastModified} revCount=${revCount} narHash=${narHash}"
+
+          # --- Read nixos' current pin ---
+          clone_url="https://gitea-action:${GITEA_ACTION_TOKEN}@git.infra.lan.animus.design/animusnull/nixos.git"
+          git clone --quiet --depth 1 "$clone_url" "$nixos" || {
+            echo "FAIL: could not clone animusnull/nixos as gitea-action." >&2
+            echo "      Give the gitea-action account write access on the repo (Settings > Collaborators)." >&2
+            exit 1
+          }
+          old_rev="$(jq -er '.nodes.personalConfig.lock.rev' "$nixos/flake.lock")"
+          if [[ "$old_rev" == "$sha" ]]; then
+            echo "nixos already locks ${sha} — nothing to bump."
+            exit 0
+          fi
+
+          # Changelog for the PR body (computed here, in the nixos-base checkout).
+          if git cat-file -e "${old_rev}^{commit}" 2>/dev/null; then
+            changelog="$(git log --oneline "${old_rev}..${sha}")"
+          else
+            changelog="(previous rev ${old_rev:0:7} is not reachable from this history)"
+          fi
+
+          # --- Patch the lock node in place ---
+          # lockfile format compatibility: v7 uses "locked", older use "lock".
+          lockkey="$(jq -er '.nodes.personalConfig |
+            if has("locked") then "locked"
+            elif has("lock") then "lock"
+            else error("personalConfig node has no lock object") end' "$nixos/flake.lock")"
+          jq --arg key "$lockkey" --arg rev "$sha" --argjson lm "$lastModified" --argjson rc "$revCount" --arg nh "$narHash" \
+            '.nodes.personalConfig[$key] |= (.rev = $rev | .lastModified = $lm | .revCount = $rc | .narHash = $nh)' \
+            "$nixos/flake.lock" > "$nixos/flake.lock.new"
+          mv "$nixos/flake.lock.new" "$nixos/flake.lock"
+          git -C "$nixos" diff --quiet && { echo "lock unchanged — nothing to bump."; exit 0; }
+
+          # --- Replace (do not stack) earlier unmerged bumps of this input ---
+          stale="$(curl -sf -H "Authorization: token ${GITEA_ACTION_TOKEN}" \
+            "${GITHUB_API_URL}/repos/animusnull/nixos/pulls?state=open&limit=50" |
+            jq -r '.[] | select(.head.ref | startswith("flake-update/personalConfig/")) | .number' || true)"
+          for n in $stale; do
+            curl -s -o /dev/null -X PATCH \
+              -H "Authorization: token ${GITEA_ACTION_TOKEN}" \
+              -H "Content-Type: application/json" \
+              "${GITHUB_API_URL}/repos/animusnull/nixos/pulls/${n}" \
+              -d '{"state":"closed"}' && echo "closed stale bump PR #${n}" || true
+          done
+
+          # --- Branch, commit, push ---
+          branch="flake-update/personalConfig/$(date -u +%Y%m%d%H%M)-${short}"
+          title="chore(flake): bump personalConfig to ${short}"
+          # Align author with the gitea-action account so Gitea links commits.
+          git -C "$nixos" config user.name "gitea-action"
+          git -C "$nixos" config user.email "gitea-action@noreply.git.infra.lan.animus.design"
+          git -C "$nixos" switch -q -c "$branch"
+          git -C "$nixos" add flake.lock
+          git -C "$nixos" commit -q -m "$title"
+          git -C "$nixos" push -q "$clone_url" "HEAD:${branch}" || {
+            echo "FAIL: push rejected — gitea-action needs write access on animusnull/nixos." >&2
+            exit 1
+          }
+
+          # --- Open the PR ---
+          body="$(cat <<EOF
+          Automatic \`personalConfig\` bump: nixos-base main is now \`${sha}\`.
+
+          <details>
+          <summary>Changes since <code>${old_rev:0:7}</code></summary>
+
+          \`\`\`
+          ${changelog}
+          \`\`\`
+
+          </details>
+
+          The lock node was rewritten offline (\`nix hash path\` over the git tree), so
+          this repo's Flake Check — which triggers on \`flake.lock\` and fetches the
+          input — is the real validation gate: green here means the lockfile is good.
+
+          [Workflow run](${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID})
+          EOF
+          )"
+          pr_json="$(curl --fail-with-body -sS -X POST \
+            -H "Authorization: token ${GITEA_ACTION_TOKEN}" \
+            -H "Content-Type: application/json" \
+            "${GITHUB_API_URL}/repos/animusnull/nixos/pulls" \
+            -d "$(jq -cn --arg t "$title" --arg h "$branch" --arg b "$body" '{title: $t, head: $h, base: "main", body: $b}')")"
+          number="$(jq -er '.number' <<< "$pr_json")"
+          url="$(jq -er '.html_url // .url' <<< "$pr_json")"
+          echo "Opened animusnull/nixos#${number}: ${url}"
