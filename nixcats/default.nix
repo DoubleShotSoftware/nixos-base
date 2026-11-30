@@ -90,6 +90,9 @@ in
               taplo # TOML LSP + formatter (single binary)
               prettier # json/jsonc/yaml formatter
               jq # JSON CLI tooling
+              just # task runner — ft=just files get highlighting from the
+              # bundled tree-sitter-just grammar (withAllGrammars); the
+              # Nvim 0.12 runtime detects justfile/Justfile/.justfile itself
             ];
           }
           // langConfigs.lspsAndRuntimeDeps;
@@ -307,6 +310,7 @@ in
               pkgs.ripgrep
               pkgs.fd
               pkgs.jq
+              pkgs.just
             ]
             ++ languagePackages
             ++ extraPackages;
