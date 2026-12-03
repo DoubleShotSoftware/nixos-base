@@ -43,9 +43,9 @@ in
           libvirtd = {
             enable = true;
             allowedBridges = [ "all" ];
-            extraOptions = [
-              "--verbose"
-            ];
+            # No --verbose: it lowers libvirtd's journald output to info,
+            # which logs every internal OBJECT_REF/UNREF and event-loop
+            # probe (roughly 4M lines/day on a busy hypervisor).
             qemu = {
               package = pkgs.qemu_kvm;
               swtpm = {
