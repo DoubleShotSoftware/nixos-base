@@ -1,12 +1,12 @@
 # opencode 2 (https://opencode.ai) installed per-user via npm (@opencode/cli,
 # the V2 rename of opencode-ai) into the user's ~/.npm-global, run as a
 # home-manager systemd user service:
-#   - opencode-web        : the server + web UI (opencode serve), restart-on-failure
+#   - opencode-web        : configures + starts OpenCode's central server
 #   - opencode-update     : manual npm update to @latest, restarts the web server
 #   - opencode-web-reload : restarts the web server when opencode.jsonc changes
-# The server is deliberately never restarted on a schedule: OpenCode 2 keeps all
-# live sessions in one central process, so updates are applied only when the
-# user starts opencode-update, or on a config change / reboot.
+# OpenCode 2 keeps all live sessions in one central process, so updates are
+# applied only when the user starts opencode-update, or on a config change /
+# reboot. It is deliberately never restarted on a schedule.
 # Linger is enabled for the chosen users so the server survives logout.
 {
   config,
@@ -16,6 +16,7 @@
 }: let
   inherit
     (lib)
+    attrNames
     concatMap
     concatStringsSep
     escapeShellArg
@@ -26,6 +27,7 @@
     mkEnableOption
     mkIf
     mkOption
+    remove
     replaceStrings
     types
     ;
@@ -46,7 +48,7 @@
   in
     replaceStrings [homeMarker pathMarker] ["\"$HOME\"" "\"$PATH\""] escapedValue;
 
-  environmentFiles = map (path: "-%h/${path}") cfg.environmentFiles;
+  environmentFileArgs = concatStringsSep " " (map escapeShellArg cfg.environmentFiles);
 
   # install: ensure the configured package is present; update: force @latest.
   # Both target the user's ~/.npm-global prefix (same convention as the
@@ -62,24 +64,34 @@
     export PATH="${pkgs.nodejs}/bin:$HOME/.npm-global/bin:$PATH"
     ${pkgs.coreutils}/bin/mkdir -p "$npm_config_prefix"
     case "''${1:-install}" in
-      install) npm ls -g --depth=0 -- '${cfg.package}' >/dev/null 2>&1 || npm install -g '${cfg.package}@latest' ;;
-      update)  npm install -g '${cfg.package}@latest' ;;
+      install) npm ls -g --depth=0 -- ${escapeShellArg cfg.package} >/dev/null 2>&1 || npm install -g ${escapeShellArg "${cfg.package}@latest"} ;;
+      update)  npm install -g ${escapeShellArg "${cfg.package}@latest"} ;;
       *) echo "usage: opencode-npm install|update" >&2; exit 2 ;;
     esac
   '';
 
-  # V2 serves the web UI from the same server that powers the TUI; `opencode
-  # serve` is the foreground form for supervisors like systemd (the alternative
-  # `opencode service` background daemon is per-user interactive, not fitted to
-  # a unit). The server is password-protected: pin OPENCODE_PASSWORD via
-  # cfg.environment or an environment file, else a new password is generated on
-  # every start (Basic auth username is always `opencode`).
+  # V2's central/shared server is managed by `opencode service`. Unlike a
+  # short-lived CLI process, it does not automatically inherit this unit's
+  # shell environment, so copy every required variable (and the full
+  # language-tool PATH) into the service configuration before starting it.
   webScript = user: let
     languageConfig = languages.getUserLanguageConfigs (config.personalConfig.users.${user} or {}) user;
     languagePackages = languageConfig.packages;
     languageEnvExports =
       concatStringsSep "\n"
       (mapAttrsToList (k: v: "export ${k}=${shellEnvValue v}") languageConfig.sessionVariables);
+    # Include variables declared by Nix and by each environment file. The
+    # script sources those files before this loop runs.
+    serviceEnvNames =
+      concatStringsSep " "
+      (
+        map escapeShellArg (
+          remove "OPENCODE_PASSWORD" (
+            remove "PATH" (attrNames (languageConfig.sessionVariables // cfg.environment))
+          )
+          ++ ["PATH"]
+        )
+      );
   in
     pkgs.writeScript "opencode-web-${user}" ''
       #!/usr/bin/env bash
@@ -87,7 +99,39 @@
       export PATH="$HOME/.npm-global/bin:${pkgs.nodejs}/bin:${makeBinPath languagePackages}:$PATH"
       ${languageEnvExports}
       ${envExports}
-      exec "$HOME/.npm-global/bin/opencode" serve --hostname ${cfg.hostname} --port ${toString cfg.port}
+      for relativeEnvFile in ${environmentFileArgs}; do
+        envFile="$HOME/$relativeEnvFile"
+        [ -r "$envFile" ] || continue
+        set -a
+        . "$envFile"
+        set +a
+      done
+
+      mapfile -t serviceEnvNames < <(
+        {
+          printf '%s\n' ${serviceEnvNames}
+          for relativeEnvFile in ${environmentFileArgs}; do
+            envFile="$HOME/$relativeEnvFile"
+            [ -r "$envFile" ] || continue
+            ${pkgs.gnused}/bin/sed -n -E 's/^[[:space:]]*(export[[:space:]]+)?([A-Za-z_][A-Za-z0-9_]*)=.*/\2/p' "$envFile"
+          done
+        } | ${pkgs.coreutils}/bin/sort -u
+      )
+
+      opencode="$HOME/.npm-global/bin/opencode"
+      "$opencode" service set hostname ${escapeShellArg cfg.hostname}
+      "$opencode" service set port ${toString cfg.port}
+      # The managed central service reads its auth password from service config,
+      # not the OPENCODE_PASSWORD process environment used by `serve`.
+      if [[ -v OPENCODE_PASSWORD ]]; then
+        "$opencode" service set password "$OPENCODE_PASSWORD"
+      fi
+      for envName in "''${serviceEnvNames[@]}"; do
+        if [[ -v "$envName" ]]; then
+          "$opencode" service set env "$envName" "''${!envName}"
+        fi
+      done
+      "$opencode" service start
     '';
 
   restartWeb = "${pkgs.systemd}/bin/systemctl --user try-restart opencode-web.service";
@@ -96,13 +140,13 @@
     systemd.user.services.opencode-web = {
       Unit = {
         Description = "opencode server + web UI";
-        Documentation = ["https://opencode.ai"];
+        Documentation = ["https://opencode.ai/docs/cli/web/"];
       };
       Service = {
-        Type = "simple";
-        # The leading '-' makes each user-owned file optional. Keep MCP tokens
-        # out of the Nix store by placing KEY=value entries in these files.
-        EnvironmentFile = environmentFiles;
+        # `service start` launches OpenCode's detached central server and
+        # returns; keep the unit active while that server is expected to run.
+        Type = "oneshot";
+        RemainAfterExit = true;
         # Self-heal: install on first start (and after a failed/absent install),
         # then run the web server. Restart retries the whole chain.
         ExecStartPre = "${npmScript} install";
@@ -173,12 +217,12 @@ in {
         OPENCODE_ENABLE_EXA = "1";
         OPENCODE_ENABLE_PARALLEL = "1";
       };
-      description = "Environment variables exported for the opencode web server. Set OPENCODE_PASSWORD here (or in an environment file) to pin the web UI password; otherwise V2 generates a new one on every start.";
+      description = "Environment variables exported while configuring the central OpenCode server. Set OPENCODE_PASSWORD here (or in an environment file) to pin its service password; otherwise OpenCode keeps its generated service password.";
     };
     environmentFiles = mkOption {
       type = types.listOf types.str;
-      default = [".config/opencode/environment"];
-      description = "Optional environment files, relative to each configured user's home directory, loaded by opencode-web in order.";
+      default = [".config/opencode/mcp.env"];
+      description = "Optional shell-style environment files, relative to each configured user's home directory, sourced by opencode-web and registered on the central OpenCode service in order.";
     };
   };
 
