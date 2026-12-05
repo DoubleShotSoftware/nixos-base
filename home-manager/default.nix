@@ -52,8 +52,12 @@ let
     statix # nix
   ];
   
-  # Auto-detect if we're on NixOS
-  isNixOs = pkgs.stdenv.hostPlatform.isLinux && builtins.pathExists /etc/NIXOS;
+  # Running as the NixOS home-manager module (not standalone on another
+  # distro). Decided from the module context, not the evaluating machine:
+  # `builtins.pathExists /etc/NIXOS` is false under pure flake eval and true
+  # under --impure, so the same commit produced two different closures
+  # depending on how it was built.
+  isNixOs = pkgs.stdenv.hostPlatform.isLinux && config.submoduleSupport.enable;
   
   # When used within NixOS, username is provided by home.username
   # When used standalone, we need to extract from personalConfig
