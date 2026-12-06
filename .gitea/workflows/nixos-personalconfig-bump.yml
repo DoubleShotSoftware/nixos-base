@@ -20,7 +20,7 @@ name: Nixos personalConfig Bump
 # gate is precisely what blesses this lockfile patch.
 #
 # Required repo secret:
-#   GITEA_ACTION_TOKEN - gitea-action user PAT (same secret as Flake Bump);
+#   DEPLOY_TOKEN - gitea-action user PAT (same secret as Flake Bump);
 #                        the gitea-action account must have write access on
 #                        animusnull/nixos to push branches and open PRs.
 on:
@@ -43,7 +43,7 @@ jobs:
     container:
       image: ubuntu:24.04@sha256:562111b88caa79c71391c0c4d3c2114a7d5c35915c20561fd893cb1e07929e6b
     env:
-      GITEA_ACTION_TOKEN: ${{ secrets.GITEA_ACTION_TOKEN }}
+      DEPLOY_TOKEN: ${{ secrets.DEPLOY_TOKEN }}
       NIX_CONFIG: "experimental-features = nix-command flakes"
     steps:
       # Copy of the Flake Bump bootstrap minus SSH: node is still required
@@ -77,7 +77,7 @@ jobs:
       - name: Bump nixos flake.lock and open PR
         run: |
           set -euo pipefail
-          : "${GITEA_ACTION_TOKEN:?GITEA_ACTION_TOKEN is required}"
+          : "${DEPLOY_TOKEN:?DEPLOY_TOKEN is required}"
           sha="${GITHUB_SHA}"
           short="${sha:0:7}"
 
@@ -93,7 +93,7 @@ jobs:
           echo "target: rev=${short} lastModified=${lastModified} revCount=${revCount} narHash=${narHash}"
 
           # --- Read nixos' current pin ---
-          clone_url="https://gitea-action:${GITEA_ACTION_TOKEN}@git.infra.lan.animus.design/animusnull/nixos.git"
+          clone_url="https://gitea-action:${DEPLOY_TOKEN}@git.infra.lan.animus.design/animusnull/nixos.git"
           git clone --quiet --depth 1 "$clone_url" "$nixos" || {
             echo "FAIL: could not clone animusnull/nixos as gitea-action." >&2
             echo "      Give the gitea-action account write access on the repo (Settings > Collaborators)." >&2
@@ -125,12 +125,12 @@ jobs:
           git -C "$nixos" diff --quiet && { echo "lock unchanged — nothing to bump."; exit 0; }
 
           # --- Replace (do not stack) earlier unmerged bumps of this input ---
-          stale="$(curl -sf -H "Authorization: token ${GITEA_ACTION_TOKEN}" \
+          stale="$(curl -sf -H "Authorization: token ${DEPLOY_TOKEN}" \
             "${GITHUB_API_URL}/repos/animusnull/nixos/pulls?state=open&limit=50" |
             jq -r '.[] | select(.head.ref | startswith("flake-update/personalConfig/")) | .number' || true)"
           for n in $stale; do
             curl -s -o /dev/null -X PATCH \
-              -H "Authorization: token ${GITEA_ACTION_TOKEN}" \
+              -H "Authorization: token ${DEPLOY_TOKEN}" \
               -H "Content-Type: application/json" \
               "${GITHUB_API_URL}/repos/animusnull/nixos/pulls/${n}" \
               -d '{"state":"closed"}' && echo "closed stale bump PR #${n}" || true
@@ -171,7 +171,7 @@ jobs:
           EOF
           )"
           pr_json="$(curl --fail-with-body -sS -X POST \
-            -H "Authorization: token ${GITEA_ACTION_TOKEN}" \
+            -H "Authorization: token ${DEPLOY_TOKEN}" \
             -H "Content-Type: application/json" \
             "${GITHUB_API_URL}/repos/animusnull/nixos/pulls" \
             -d "$(jq -cn --arg t "$title" --arg h "$branch" --arg b "$body" '{title: $t, head: $h, base: "main", body: $b}')")"
