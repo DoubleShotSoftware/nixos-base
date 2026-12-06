@@ -29,7 +29,19 @@ let
   };
   
   # Create injection script that launches the user's preferred shell
+  # Home Manager's own bash integration is off when the trampoline owns these
+  # files, so nothing else loads hm-session-vars.sh: home.sessionPath
+  # (~/.npm-global/bin, ~/.dotnet/tools) and home.sessionVariables never
+  # reach bash. Load it first, before the early returns below, so tool
+  # transports (`bash -l -i -c`, `ssh host cmd`) get them too. The file
+  # guards itself against being loaded twice.
+  hmSessionVars = "${config.home.profileDirectory}/etc/profile.d/hm-session-vars.sh";
+
   mkInjectionScript = ''
+    if [ -f "${hmSessionVars}" ]; then
+        . "${hmSessionVars}"
+    fi
+
     # Tool transports can force an interactive-looking shell. Codex, for
     # example, re-enters the login shell with something like `bash -l -i -c`.
     # A real user session has a terminal and no command string.
