@@ -143,6 +143,15 @@ let
           [ "tag:${interfaceConfig.interface},121,${routeEntries}" ]
     ) dnsMasqConfig
   );
+  # RFC 1918 / ULA literals. A forwarder at one of these addresses is a private
+  # resolver, and a private resolver does not return DNSSEC records for a zone
+  # that is signed on the public internet. builtins.match is anchored at both
+  # ends, so the pattern needs the trailing .*.
+  privateAddressPattern = "^(10\\.|192\\.168\\.|172\\.(1[6-9]|2[0-9]|3[0-1])\\.|f[cd][0-9a-fA-F]{2}:).*";
+  isPrivateAddress = addr: builtins.match privateAddressPattern addr != null;
+  unvalidatedPrivateOverrides = filter (override:
+    (any isPrivateAddress override.target) && !(elem override.domain cfg.dnssec.insecureZones)
+  ) cfg.domainOverrides;
 in
 {
   options.personalConfig.linux.dnsmasq = {
@@ -170,6 +179,36 @@ in
       type = types.listOf (types.submodule etherOptions);
       description = "Configure ethers for dnsmasq.";
     };
+    dnssec = {
+      enable = mkOption {
+        type = types.bool;
+        default = true;
+        description = ''
+          Validate DNSSEC inside dnsmasq (dnsmasq's dnssec option) and ship the
+          root trust anchors. When off, dnsmasq forwards without validating
+          itself; the upstream resolvers still validate for themselves.
+        '';
+      };
+      insecureZones = mkOption {
+        type = types.listOf types.str;
+        default = [ ];
+        example = [ "internal.example.com" "state.example.gov" ];
+        description = ''
+          Zones whose answers come from a forwarder that cannot return DNSSEC
+          records, typically a private or split-horizon resolver reached through
+          domainOverrides or a consumer's own server=/<domain>/<address> override,
+          but which are signed on the public internet under the same name.
+
+          Each zone is emitted as a dnsmasq negative trust anchor
+          (trust-anchor=<domain>), the documented way to make dnsmasq treat a zone
+          delegated this way as unsigned. Without it dnsmasq learns from the public
+          path that the zone is signed, receives unsigned data from the private
+          forwarder, classifies the answer BOGUS and replies SERVFAIL. Names that
+          need a denial of existence (NXDOMAIN, NODATA) fail first, and a correct
+          NXDOMAIN is degraded to NOERROR/NODATA.
+        '';
+      };
+    };
     domainOverrides = mkOption {
       default = [ ];
       type = types.listOf (types.submodule domainOverrideOptions);
@@ -189,6 +228,16 @@ in
     };
   };
   config = mkIf cfg.enable {
+    warnings = lib.optionals cfg.dnssec.enable (map (override:
+      ''
+        personalConfig.linux.dnsmasq forwards "${override.domain}" to ${concatStringsSep ", " override.target},
+        a private resolver that cannot return DNSSEC records, while
+        personalConfig.linux.dnsmasq.dnssec.enable is on. dnsmasq learns from the
+        public path that this zone is signed, treats the unsigned answer as BOGUS
+        and replies SERVFAIL. Add "${override.domain}" to
+        personalConfig.linux.dnsmasq.dnssec.insecureZones, or set dnssec.enable = false.
+      ''
+    ) unvalidatedPrivateOverrides);
     environment.etc."ethers" = {
       text = (lib.concatStringsSep "\n" (map (ether: "${ether.mac} ${ether.hostname}") cfg.ethers));
     };
@@ -201,8 +250,13 @@ in
         resolveLocalQueries = true;
         settings = {
           no-resolv = true;
-          conf-file = "${pkgs.dnsmasq}/share/dnsmasq/trust-anchors.conf";
-          dnssec = true;
+          conf-file = lib.optionals cfg.dnssec.enable [
+            "${pkgs.dnsmasq}/share/dnsmasq/trust-anchors.conf"
+          ];
+          dnssec = cfg.dnssec.enable;
+          # Negative trust anchors: treat zones forwarded to a private resolver as
+          # unsigned (see dnssec.insecureZones).
+          trust-anchor = lib.optionals cfg.dnssec.enable cfg.dnssec.insecureZones;
           server = cfg.dnsServers ++ domainServerDirectives;
           read-ethers = true;
           domain-needed = true;
