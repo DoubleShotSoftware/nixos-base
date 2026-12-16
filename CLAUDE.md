@@ -189,6 +189,10 @@ personalConfig.linux.dnsmasq = {
     includeSubdomains = true;
     target = [ "192.168.1.53" ];
   }];
+  dnssec = {
+    enable = true;                              # local DNSSEC validation (default)
+    insecureZones = [ "internal.company.com" ]; # signed in public DNS, forwarded to 192.168.1.53
+  };
 };
 ```
 
@@ -197,6 +201,20 @@ personalConfig.linux.dnsmasq = {
 - Always generates `/etc/hosts` from ethers (hostname→IP) using `lib.mkAfter` for merging
 - dnsmasq `read-ethers` + `/etc/hosts` enables static DHCP assignments
 - `expand-hosts` + `domain` expands short hostnames to FQDNs in DNS responses
+- `dnssec.enable` makes dnsmasq validate DNSSEC itself, so **every** upstream it uses
+  must be able to return DNSSEC records — dnsmasq's own wording is that otherwise
+  "DNS service will be entirely broken". A zone reached only through a private
+  forwarder (`domainOverrides`, or a consumer's own `server=/<domain>/<addr>`) is
+  the usual case where it cannot be, and that zone must be listed in
+  `dnssec.insecureZones`, which emits a dnsmasq negative trust anchor
+  (`trust-anchor=<domain>`) marking it unsigned. Left out, dnsmasq classifies the
+  unsigned answer BOGUS and replies SERVFAIL; NXDOMAIN is also degraded into
+  NOERROR/NODATA. A module warning covers the `domainOverrides` form.
+- dnsmasq's probes for the proofs it needs ask the upstream to validate for it
+  (`dnssec_generate_query()` in dnsmasq sets `RD` and `DO`, and only
+  `--dnssec-debug` would clear it), so an upstream whose own validator mis-handles
+  a denial of existence turns into client-visible SERVFAIL. That failure cannot be
+  fixed per-zone: it needs a working upstream in `dnsServers`.
 
 ## Usage in Host Configs
 

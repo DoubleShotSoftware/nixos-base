@@ -124,11 +124,11 @@
       # The managed central service reads its auth password from service config,
       # not the OPENCODE_PASSWORD process environment used by `serve`.
       if [[ -v OPENCODE_PASSWORD ]]; then
-        "$opencode" service set password "$OPENCODE_PASSWORD"
+        "$opencode" service set password -- "$OPENCODE_PASSWORD"
       fi
       for envName in "''${serviceEnvNames[@]}"; do
         if [[ -v "$envName" ]]; then
-          "$opencode" service set env "$envName" "''${!envName}"
+          "$opencode" service set env "$envName" -- "''${!envName}"
         fi
       done
       "$opencode" service start
