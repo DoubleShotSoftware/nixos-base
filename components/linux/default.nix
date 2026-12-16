@@ -50,6 +50,9 @@ with lib;
         pciutils
         cryptsetup
         openssl
+        godu
+        gdu
+        unstable.herdr-core
       ];
       programs.gnupg = {
         agent = {
