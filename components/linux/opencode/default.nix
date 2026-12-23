@@ -145,15 +145,17 @@
       # only; `service start` is a no-op while it is already running.
       if [ ! -s "$serviceFile" ] ||
         [ "$(${pkgs.jq}/bin/jq -S . "$serviceFile")" != "$(${pkgs.jq}/bin/jq -S . "$tmp")" ]; then
-        "$opencode" service stop
+        # Install before stopping: a client that respawns the server in
+        # between must already read the new config.
         ${pkgs.coreutils}/bin/mv "$tmp" "$serviceFile"
+        "$opencode" service stop
       fi
 
       unset OPENCODE_PASSWORD
       "$opencode" service start
     '';
 
-  restartWeb = "${pkgs.systemd}/bin/systemctl --user try-restart opencode-web.service";
+  restartWeb = "${pkgs.systemd}/bin/systemctl --user restart opencode-web.service";
 
   userUnits = user: {
     systemd.user.services.opencode-web = {
@@ -187,7 +189,8 @@
         Type = "oneshot";
         ExecStart = "${npmScript} update";
         # A client-spawned server lives outside opencode-web's cgroup, so stop
-        # it explicitly or it would keep running the old release.
+        # it explicitly or it would keep running the old release. `restart`
+        # (not try-restart) brings it back even if the unit was inactive.
         ExecStartPost = [
           "-%h/.npm-global/bin/opencode service stop"
           restartWeb
@@ -196,8 +199,6 @@
     };
   };
 in {
-  imports = [./litellm-models.nix];
-
   options.personalConfig.linux.opencode = {
     enable = mkEnableOption "opencode npm install + web server (per-user, home-manager)";
     users = mkOption {
