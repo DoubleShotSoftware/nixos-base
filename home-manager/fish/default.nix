@@ -27,7 +27,7 @@ in {
         interactiveShellInit = ''
           ${pkgs.any-nix-shell}/bin/any-nix-shell fish --info-right | source
           set -U fish_greeting
-          ${pkgs.fastfetch}/bin/fastfetch
+          fastfetch
           cd
         '';
         functions = {
@@ -74,9 +74,6 @@ in {
           cat = "bat";
           jvim = "nvim";
           lvim = "nvim";
-          pbcopy = "/mnt/c/Windows/System32/clip.exe";
-          pbpaste = "/mnt/c/Windows/System32/WindowsPowerShell/v1.0/powershell.exe -command 'Get-Clipboard'";
-          explorer = "/mnt/c/Windows/explorer.exe";
         };
         plugins = [
           {

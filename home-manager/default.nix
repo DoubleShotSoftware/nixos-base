@@ -3,7 +3,6 @@ with lib;
 let
   unstable-packages = with pkgs.unstable; [
     rsync
-    fastfetch
     bat
     bottom
     coreutils
@@ -27,6 +26,8 @@ let
     yazi
     zip
   ] ++ lib.optional (!isNixOs) jq;
+
+  fetchGroup = keyColor: map (module: module // { inherit keyColor; });
   
   # Basic packages everyone needs
   essential-packages = with pkgs; [
@@ -145,6 +146,48 @@ in
       };
 
       programs = {
+        fastfetch = {
+          enable = true;
+          package = pkgs.unstable.fastfetch;
+          settings = {
+            logo.padding.top = 1;
+            display.separator = " ➜  ";
+            modules =
+              fetchGroup "#7aa2f7" [
+                { type = "os"; key = "OS"; }
+                { type = "kernel"; key = " ├ Kernel"; }
+                { type = "uptime"; key = " ├ Uptime"; }
+                { type = "packages"; key = " ├ Packages"; }
+                { type = "shell"; key = " └ Shell"; }
+              ]
+              ++ [ "break" ]
+              ++ fetchGroup "#bb9af7" [
+                { type = "wm"; key = "WM"; }
+                { type = "wmtheme"; key = " ├ Theme"; }
+                { type = "icons"; key = " ├ Icons"; }
+                { type = "cursor"; key = " ├ Cursor"; }
+                { type = "terminal"; key = " ├ Terminal"; }
+                { type = "terminalfont"; key = " └ Font"; }
+              ]
+              # Read now-playing metadata from the Linux session bus via MPRIS.
+              ++ lib.optional pkgs.stdenv.hostPlatform.isLinux {
+                type = "media";
+                key = "Media";
+                keyColor = "#9ece6a";
+                format = "{combined:-50}{?player-name} · {player-name}{?}";
+              }
+              ++ [ "break" ]
+              ++ fetchGroup "#7dcfff" [
+                { type = "host"; key = "Host"; }
+                { type = "cpu"; key = " ├ CPU"; }
+                { type = "gpu"; key = " ├ GPU"; }
+                { type = "memory"; key = " ├ Memory"; }
+                { type = "swap"; key = " ├ Swap"; }
+                { type = "disk"; key = " ├ Disk"; }
+                { type = "monitor"; key = " └ Monitor"; }
+              ];
+          };
+        };
         home-manager.enable = true;
         nix-index = {
           enable = true;
