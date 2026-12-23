@@ -27,14 +27,15 @@ in {
     starship.presets = ["tokyo-night"];
     starship.settings = {
       # Extend the preset with the host's OS and selected development tools.
+      add_newline = false;
       format =
         "[░▒▓](#a3aed2)$os$hostname"
         + "[](fg:#a3aed2 bg:#769ff0)$directory"
         + "[](fg:#769ff0 bg:#394260)$git_branch$git_status"
         + "[](fg:#394260 bg:#212736)"
-        + "$nix_shell$nodejs$bun$rust$golang$php$python$dotnet$java$kotlin$aws$terraform$cmd_duration"
+        + "$nix_shell$nodejs$bun$rust$golang$php$python$dotnet$java$kotlin$terraform$cmd_duration"
         + "[](fg:#212736 bg:#1d2230)$time"
-        + "[ ](fg:#1d2230)\n$character";
+        + "[ ](fg:#1d2230)$character";
 
       os = {
         disabled = false;

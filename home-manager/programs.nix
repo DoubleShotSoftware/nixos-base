@@ -24,7 +24,32 @@
 
   # Determine the user's shell
   userShell = userConfig.shell or "bash";
+  televisionTheme = "tokyonight-transparent";
 in {
+  # Television 0.15 leaves the terminal background alone when this key is omitted.
+  xdg.configFile."television/themes/${televisionTheme}.toml".source = lib.mkIf config.programs.television.enable (
+    (pkgs.formats.toml {}).generate "${televisionTheme}.toml" {
+      border_fg = "#565f89";
+      text_fg = "#c0caf5";
+      dimmed_text_fg = "#a9b1d6";
+      input_text_fg = "#c0caf5";
+      result_count_fg = "#7aa2f7";
+      result_name_fg = "#7aa2f7";
+      result_line_number_fg = "#e0af68";
+      result_value_fg = "#a9b1d6";
+      selection_bg = "#394260";
+      selection_fg = "#c0caf5";
+      match_fg = "#7dcfff";
+      preview_title_fg = "#bb9af7";
+      channel_mode_fg = "#1a1b26";
+      channel_mode_bg = "#7aa2f7";
+      remote_control_mode_fg = "#1a1b26";
+      remote_control_mode_bg = "#9ece6a";
+      action_picker_mode_fg = "#1a1b26";
+      action_picker_mode_bg = "#bb9af7";
+    }
+  );
+
   programs.fish.interactiveShellInit = lib.mkIf (
     config.programs.television.enable
     && config.programs.television.enableFishIntegration
@@ -52,13 +77,28 @@ in {
       enableBashIntegration = userShell == "bash";
       enableFishIntegration = userShell == "fish";
       enableZshIntegration = userShell == "zsh";
+      settings.ui = {
+        theme = televisionTheme;
+        input_bar = {
+          prompt = "❯";
+          border_type = "rounded";
+        };
+        results_panel.border_type = "rounded";
+        preview_panel.border_type = "rounded";
+        status_bar = {
+          separator_open = "";
+          separator_close = "";
+        };
+      };
       channels.fish-history = lib.mkIf config.programs.television.enableFishIntegration {
         metadata = {
           name = "fish-history";
           description = "Search Fish command history";
         };
         source = {
-          command = "${lib.getExe pkgs.fish} --no-config -c 'builtin history search --null'";
+          shell = "bash";
+          # Fish selects the history file at startup; preserve an empty private history.
+          command = ''fish_history="''${fish_history-fish}" ${lib.getExe pkgs.fish} --no-config -c 'builtin history search --null' '';
           entry_delimiter = "\\0";
           no_sort = true;
         };
