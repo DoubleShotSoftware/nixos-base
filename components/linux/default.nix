@@ -4,8 +4,7 @@
   pkgs,
   ...
 }:
-with lib;
-{
+with lib; {
   imports = [
     ./acme.nix
     ./cockpit.nix
@@ -43,6 +42,8 @@ with lib;
     {
       system.stateVersion = config.personalConfig.system.nixStateVersion;
       environment.systemPackages = with pkgs; [
+        yq
+        duf
         inetutils
         jq
         usbutils

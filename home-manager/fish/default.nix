@@ -27,7 +27,7 @@ in {
         interactiveShellInit = ''
           ${pkgs.any-nix-shell}/bin/any-nix-shell fish --info-right | source
           set -U fish_greeting
-          ${pkgs.fastfetch}/bin/fastfetch
+          fastfetch
           cd
         '';
         functions = {
