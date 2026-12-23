@@ -1,12 +1,13 @@
 # opencode 2 (https://opencode.ai) installed per-user via npm (@opencode/cli,
 # the V2 rename of opencode-ai) into the user's ~/.npm-global, run as a
 # home-manager systemd user service:
-#   - opencode-web        : configures + starts OpenCode's central server
-#   - opencode-update     : manual npm update to @latest, restarts the web server
-#   - opencode-web-reload : restarts the web server when opencode.jsonc changes
-# OpenCode 2 keeps all live sessions in one central process, so updates are
-# applied only when the user starts opencode-update, or on a config change /
-# reboot. It is deliberately never restarted on a schedule.
+#   - opencode-web    : configures + starts OpenCode's shared background server
+#   - opencode-update : manual npm update to @latest, restarts the server
+# OpenCode 2 keeps all live sessions in one shared process and reloads
+# opencode.json(c) by itself, so config edits never restart it. It reads its
+# service config (hostname, port, password, env) only at start, so it is
+# stopped only when that changes, on a manual update, or when systemd restarts
+# opencode-web (e.g. a home-manager switch that changes the unit).
 # Linger is enabled for the chosen users so the server survives logout.
 {
   config,
@@ -70,10 +71,13 @@
     esac
   '';
 
-  # V2's central/shared server is managed by `opencode service`. Unlike a
-  # short-lived CLI process, it does not automatically inherit this unit's
-  # shell environment, so copy every required variable (and the full
-  # language-tool PATH) into the service configuration before starting it.
+  # V2's shared server is a detached process that TUI clients discover (or
+  # spawn) on their own, so it cannot rely on this unit's shell environment:
+  # persist every required variable (and the language-tool PATH) in the
+  # service config. That file is edited directly because `opencode service set`
+  # takes values as argv (visible in /proc/<pid>/cmdline) and stops the running
+  # server on every call, even when nothing changes. jq reads the values from
+  # its environment instead.
   webScript = user: let
     languageConfig = languages.getUserLanguageConfigs (config.personalConfig.users.${user} or {}) user;
     languagePackages = languageConfig.packages;
@@ -115,22 +119,37 @@
             [ -r "$envFile" ] || continue
             ${pkgs.gnused}/bin/sed -n -E 's/^[[:space:]]*(export[[:space:]]+)?([A-Za-z_][A-Za-z0-9_]*)=.*/\2/p' "$envFile"
           done
-        } | ${pkgs.coreutils}/bin/sort -u
+        } | ${pkgs.gnugrep}/bin/grep -vx OPENCODE_PASSWORD | ${pkgs.coreutils}/bin/sort -u
       )
 
       opencode="$HOME/.npm-global/bin/opencode"
-      "$opencode" service set hostname ${escapeShellArg cfg.hostname}
-      "$opencode" service set port ${toString cfg.port}
-      # The managed central service reads its auth password from service config,
-      # not the OPENCODE_PASSWORD process environment used by `serve`.
-      if [[ -v OPENCODE_PASSWORD ]]; then
-        "$opencode" service set password -- "$OPENCODE_PASSWORD"
+      serviceFile="$HOME/.config/opencode/service.json"
+      umask 077
+      ${pkgs.coreutils}/bin/mkdir -p "$HOME/.config/opencode"
+      tmp="$(${pkgs.coreutils}/bin/mktemp "$serviceFile.XXXXXX")"
+      trap '${pkgs.coreutils}/bin/rm -f "$tmp"' EXIT
+
+      # Merge over the existing file: keeps the generated password and any
+      # settings or variables the user added with `opencode service set`.
+      { if [ -s "$serviceFile" ]; then ${pkgs.coreutils}/bin/cat "$serviceFile"; else echo '{}'; fi; } |
+        ${pkgs.jq}/bin/jq \
+          --arg hostname ${escapeShellArg cfg.hostname} \
+          --argjson port ${toString cfg.port} \
+          '.hostname = $hostname
+           | .port = $port
+           | if $ENV.OPENCODE_PASSWORD != null then .password = $ENV.OPENCODE_PASSWORD else . end
+           | .env = ((.env // {}) + ($ENV | with_entries(select(.key | IN($ARGS.positional[])))))' \
+          --args "''${serviceEnvNames[@]}" > "$tmp"
+
+      # The server only reads this file at start, so stop it for a real change
+      # only; `service start` is a no-op while it is already running.
+      if [ ! -s "$serviceFile" ] ||
+        [ "$(${pkgs.jq}/bin/jq -S . "$serviceFile")" != "$(${pkgs.jq}/bin/jq -S . "$tmp")" ]; then
+        "$opencode" service stop
+        ${pkgs.coreutils}/bin/mv "$tmp" "$serviceFile"
       fi
-      for envName in "''${serviceEnvNames[@]}"; do
-        if [[ -v "$envName" ]]; then
-          "$opencode" service set env "$envName" -- "''${!envName}"
-        fi
-      done
+
+      unset OPENCODE_PASSWORD
       "$opencode" service start
     '';
 
@@ -140,7 +159,7 @@
     systemd.user.services.opencode-web = {
       Unit = {
         Description = "opencode server + web UI";
-        Documentation = ["https://opencode.ai/docs/cli/web/"];
+        Documentation = ["https://dev.opencode.ai/v2/docs/cli"];
       };
       Service = {
         # `service start` launches OpenCode's detached central server and
@@ -159,30 +178,20 @@
 
     # Not on a timer on purpose: V2 holds all live sessions in this one
     # process, so only restart when the user asks for an update
-    # (`systemctl --user start opencode-update`), on a config change, or at
-    # login. V1 plugins do not load under V2, so after the opencode-ai ->
-    # @opencode/cli jump, check the plugin config as well.
+    # (`systemctl --user start opencode-update`). V1 plugins do not load under
+    # V2, so after the opencode-ai -> @opencode/cli jump, check the plugin
+    # config as well.
     systemd.user.services.opencode-update = {
-      Unit.Description = "Update opencode to the latest npm release and restart the web server (manual)";
+      Unit.Description = "Update opencode to the latest npm release and restart the server (manual)";
       Service = {
         Type = "oneshot";
         ExecStart = "${npmScript} update";
-        ExecStartPost = restartWeb;
-      };
-    };
-
-    # A .path unit activates the .service of the same name on change.
-    systemd.user.paths.opencode-web-reload = {
-      Unit.Description = "Watch opencode.jsonc for changes";
-      Path.PathModified = "%h/.config/opencode/opencode.jsonc";
-      Install.WantedBy = ["paths.target"];
-    };
-
-    systemd.user.services.opencode-web-reload = {
-      Unit.Description = "Restart opencode web after config change";
-      Service = {
-        Type = "oneshot";
-        ExecStart = restartWeb;
+        # A client-spawned server lives outside opencode-web's cgroup, so stop
+        # it explicitly or it would keep running the old release.
+        ExecStartPost = [
+          "-%h/.npm-global/bin/opencode service stop"
+          restartWeb
+        ];
       };
     };
   };
@@ -217,7 +226,7 @@ in {
         OPENCODE_ENABLE_EXA = "1";
         OPENCODE_ENABLE_PARALLEL = "1";
       };
-      description = "Environment variables exported while configuring the central OpenCode server. Set OPENCODE_PASSWORD here (or in an environment file) to pin its service password; otherwise OpenCode keeps its generated service password.";
+      description = "Non-secret environment variables for the shared OpenCode server (these end up in the world-readable Nix store). Put secrets, including OPENCODE_PASSWORD to pin the service password, in environmentFiles instead.";
     };
     environmentFiles = mkOption {
       type = types.listOf types.str;
