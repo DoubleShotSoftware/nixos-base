@@ -22,17 +22,6 @@ let
 in
 {
   config = mkIf enableZsh {
-    # Remote tool transports may force an interactive-looking zsh. Stop
-    # startup-file processing after .zshenv for those shells so Oh My Zsh,
-    # direnv, prompts, and other integrations cannot block their probe.
-    home.file.".zshenv".text = ''
-      if [[ -n "''${ZSH_EXECUTION_STRING-}" ]] ||
-         [[ ! -t 0 ]] ||
-         [[ -n "''${CODEX_REMOTE_PAYLOAD-}" ]]; then
-        export PATH="$HOME/.npm-global/bin:/run/current-system/sw/bin:/nix/var/nix/profiles/default/bin:$PATH"
-        unsetopt rcs
-      fi
-    '';
     programs.zsh = {
       enable = true;
       autosuggestion.enable = true;
@@ -49,6 +38,14 @@ in
         PATH=$HOME/.bin:$HOME/.local/bin:$PATH
         XDG_DATA_DIRS=/var/lib/flatpak/exports/share:/home/${username}/.local/share/flatpak/exports/share:$XDG_DATA_DIRS
         PATH=$HOME/.bin:$PATH:$HOME/.cargo/bin:$HOME/.local/bin
+
+        # Skip .zshrc for remote tools that invoke an interactive-looking shell.
+        if [[ -n "''${ZSH_EXECUTION_STRING-}" ]] ||
+           [[ ! -t 0 ]] ||
+           [[ -n "''${CODEX_REMOTE_PAYLOAD-}" ]]; then
+          export PATH="$HOME/.npm-global/bin:/run/current-system/sw/bin:/nix/var/nix/profiles/default/bin:$PATH"
+          unsetopt rcs
+        fi
       '';
       oh-my-zsh = {
         enable = true;
