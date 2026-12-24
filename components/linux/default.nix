@@ -41,6 +41,9 @@ with lib; {
     })
     {
       system.stateVersion = config.personalConfig.system.nixStateVersion;
+      environment.sessionVariables = {
+        EDITOR = "nvim";
+      };
       environment.systemPackages = with pkgs; [
         yq
         duf
@@ -54,6 +57,7 @@ with lib; {
         godu
         gdu
         unstable.herdr-core
+        unstable.neovim
       ];
       programs.gnupg = {
         agent = {

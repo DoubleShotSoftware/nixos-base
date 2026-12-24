@@ -157,6 +157,27 @@
 
   restartWeb = "${pkgs.systemd}/bin/systemctl --user restart opencode-web.service";
 
+  # A legacy hand-written drop-in replaces ExecStart, but leaves ExecStartPre
+  # intact. Remove only the exact obsolete override, then run the loader here:
+  # the current start job may already have selected the old ExecStart.
+  cleanupLegacyDropin = user:
+    pkgs.writeShellScript "opencode-cleanup-legacy-dropin" ''
+      set -eu
+      dropin="$HOME/.config/systemd/user/opencode-web.service.d/override.conf"
+      if [ -f "$dropin" ] && [ ! -L "$dropin" ] &&
+        ${pkgs.diffutils}/bin/cmp -s "$dropin" <(printf '%s\n' \
+          '[Service]' \
+          'Type=oneshot' \
+          'RemainAfterExit=yes' \
+          'ExecStart=' \
+          "ExecStart=$HOME/.npm-global/bin/opencode service start" \
+          "ExecStop=$HOME/.npm-global/bin/opencode service stop"); then
+        ${pkgs.coreutils}/bin/rm -- "$dropin"
+        ${pkgs.systemd}/bin/systemctl --user daemon-reload
+        ${webScript user}
+      fi
+    '';
+
   userUnits = user: {
     systemd.user.services.opencode-web = {
       Unit = {
@@ -170,7 +191,10 @@
         RemainAfterExit = true;
         # Self-heal: install on first start (and after a failed/absent install),
         # then run the web server. Restart retries the whole chain.
-        ExecStartPre = "${npmScript} install";
+        ExecStartPre = [
+          "${npmScript} install"
+          "${cleanupLegacyDropin user}"
+        ];
         ExecStart = "${webScript user}";
         Restart = "on-failure";
         RestartSec = "10s";
