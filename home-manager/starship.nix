@@ -18,43 +18,82 @@
     else users.${username}.languages or [];
   hasLanguage = language: builtins.elem language languages;
   toolSegment = content: {
-    style = "fg:#769ff0 bg:#212736";
+    style = "fg:crust bg:green";
     format = "[ ${content} ]($style)";
   };
 in {
   programs = {
     starship.enable = true;
-    starship.presets = ["tokyo-night"];
+    starship.presets = ["catppuccin-powerline"];
     starship.settings = {
-      # Extend the preset with the host's OS and selected development tools.
+      # Adapt the preset while keeping the prompt on one line.
       add_newline = false;
       format =
-        "[░▒▓](#a3aed2)$os$hostname"
-        + "[](fg:#a3aed2 bg:#769ff0)$directory"
-        + "[](fg:#769ff0 bg:#394260)$git_branch$git_status"
-        + "[](fg:#394260 bg:#212736)"
-        + "$nix_shell$nodejs$bun$rust$golang$php$python$dotnet$java$kotlin$terraform$cmd_duration"
-        + "[](fg:#212736 bg:#1d2230)$time"
-        + "[ ](fg:#1d2230)$character";
+        "[](red)$os$hostname"
+        + "[](fg:red bg:peach)$directory"
+        + "[](fg:peach bg:yellow)$git_branch$git_status$git_state"
+        + "[](fg:yellow bg:green)$nodejs$bun$rust$golang$php$python$dotnet$java$kotlin$terraform"
+        + "[](fg:green bg:sapphire)$direnv$nix_shell"
+        + "[](fg:sapphire bg:lavender)$time"
+        + "[ ](fg:lavender)$cmd_duration$jobs$character";
 
-      os = {
-        disabled = false;
-        style = "fg:#090c0c bg:#a3aed2";
-        format = "[ $symbol ]($style)";
-        symbols = {
-          Linux = "󰌽";
-          Macos = "󰀵";
-          NixOS = "";
+      os.symbols.NixOS = "";
+      hostname = {
+        ssh_only = false;
+        trim_at = "";
+        style = "fg:crust bg:red";
+        format = "[ $hostname ]($style)";
+      };
+      directory = {
+        style = "fg:crust bg:peach";
+        read_only_style = "fg:crust bg:peach";
+        format = "[ $path]($style)[$read_only]($read_only_style)[ ]($style)";
+        truncate_to_repo = false;
+        truncation_length = 8;
+        truncation_symbol = "…/";
+        substitutions = {
+          Documents = "Documents";
+          Downloads = "Downloads";
+          Music = "Music";
+          Pictures = "Pictures";
+          Developer = "Developer";
         };
       };
-      hostname = {
-        ssh_only = true;
-        style = "fg:#090c0c bg:#a3aed2";
-        format = "[$hostname ]($style)";
+      git_branch = {
+        symbol = "";
+        style = "fg:crust bg:yellow";
+        format = "[ $symbol $branch ]($style)";
       };
-
-      nix_shell = toolSegment "$symbol$state( \\($name\\))";
-      cmd_duration = toolSegment "$duration";
+      git_status = {
+        style = "fg:crust bg:yellow";
+        format = "[($all_status$ahead_behind )]($style)";
+      };
+      git_state = {
+        style = "fg:crust bg:yellow";
+        format = "[ $state( $progress_current/$progress_total) ]($style)";
+      };
+      direnv = {
+        disabled = false;
+        style = "fg:crust bg:sapphire";
+        format = "[ direnv:$loaded/$allowed ]($style)";
+      };
+      nix_shell = {
+        style = "fg:crust bg:sapphire";
+        format = "[ nix:$state( \\($name\\)) ]($style)";
+      };
+      cmd_duration = {
+        min_time = 2000;
+        style = "bold yellow";
+        format = "[took $duration]($style) ";
+        show_milliseconds = false;
+        show_notifications = false;
+      };
+      time = {
+        disabled = false;
+        time_format = "%R";
+        style = "fg:crust bg:lavender";
+        format = "[  $time ]($style)";
+      };
 
       # Use the same per-user selection as components/languages.
       dotnet =
@@ -72,13 +111,17 @@ in {
         // {
           disabled = lib.mkDefault (!hasLanguage "kotlin");
         };
-      nodejs.disabled = lib.mkDefault (!hasLanguage "typescript");
+      nodejs = toolSegment "node:($version)" // {
+        disabled = lib.mkDefault (!hasLanguage "typescript");
+      };
       python =
         toolSegment "$symbol($version)( \\($virtualenv\\))"
         // {
           disabled = lib.mkDefault (!hasLanguage "python");
         };
-      rust.disabled = lib.mkDefault (!hasLanguage "rust");
+      rust = toolSegment "rust:($version)" // {
+        disabled = lib.mkDefault (!hasLanguage "rust");
+      };
       terraform =
         toolSegment "$symbol$workspace"
         // {
@@ -90,8 +133,8 @@ in {
       ruby.disabled = true;
 
       character = {
-        success_symbol = "[❯](bold #9ece6a)";
-        error_symbol = "[❯](bold #f7768e)";
+        success_symbol = "[❯](bold green)";
+        error_symbol = "[❯](bold red)";
       };
     };
   };
